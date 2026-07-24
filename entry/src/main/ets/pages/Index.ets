@@ -6,13 +6,13 @@ import { DeviceWorkspace } from '../components/DeviceWorkspace';
 import lazy { HuaweiArCameraView } from '../components/HuaweiArCameraView';
 import { NormalSkyControls } from '../components/NormalSkyControls';
 import { NormalSkyMap } from '../components/NormalSkyMap';
+import { NativeSkyMapView } from '../components/NativeSkyMapView';
 import { NormalSkyOrientationOverlay } from '../components/NormalSkyOrientationOverlay';
 import { NormalSkyTimeControls } from '../components/NormalSkyTimeControls';
 import { PlanningDrawer } from '../components/PlanningDrawer';
 import { PostWorkspace } from '../components/PostWorkspace';
 import {
-  SkySurveyBackdropController,
-  SkySurveyMeshBackdrop
+  SkySurveyBackdropController
 } from '../components/SkySurveyMeshBackdrop';
 import { SkyWorkspace } from '../components/SkyWorkspace';
 import { TaskWorkspace } from '../components/TaskWorkspace';
@@ -92,6 +92,7 @@ import {
   WorkflowStepState
 } from '../models';
 import { DEFAULT_SKY_LAYERS } from '../models/NormalSkyModels';
+import { SkyGpuRendererPhase } from '../models/SkyRenderModels';
 import {
   ArTrackingQuality,
   ArTrackingSource,
@@ -985,15 +986,15 @@ struct Index {
         .transition(TransitionEffect.OPACITY.animation(MotionTokens.standard()))
       } else {
         Stack() {
-          SkySurveyMeshBackdrop({
-            controller: this.skySurveyBackdropController,
-            widthPixels: this.skyViewportWidth,
-            heightPixels: this.skyViewportHeight,
-            backdropActive: this.normalBackdropMode === SkyBackdropMode.VISIBLE_PHOTOGRAPHY,
-            onStatusChange: (status: SkySurveyBackdropStatus, message: string): void => {
-              this.applySkySurveyBackdropStatus(status, message);
-            }
-          })
+          if (this.normalBackdropMode === SkyBackdropMode.VISIBLE_PHOTOGRAPHY) {
+            NativeSkyMapView({
+              widthPixels: this.skyViewportWidth,
+              heightPixels: this.skyViewportHeight,
+              onPhaseChange: (phase: SkyGpuRendererPhase, message: string): void => {
+                this.applyNativeSkyRendererPhase(phase, message);
+              }
+            })
+          }
           NormalSkyMap({
             scene: this.normalScene,
             widthPixels: this.skyViewportWidth,
@@ -2798,6 +2799,27 @@ struct Index {
     this.skySurveyBackdropStatus = status;
     if (status === SkySurveyBackdropStatus.FAILED && message.length > 0) {
       this.operationMessage = message;
+    }
+  }
+
+  /** 原生 READY 仅能由首帧成功交换触发，Surface 创建和 EGL 初始化期间继续保留导航星图。 */
+  private applyNativeSkyRendererPhase(phase: SkyGpuRendererPhase, message: string): void {
+    if (phase === SkyGpuRendererPhase.SURFACE_WAITING || phase === SkyGpuRendererPhase.CONTEXT_READY ||
+      phase === SkyGpuRendererPhase.ASSETS_LOADING || phase === SkyGpuRendererPhase.UNINITIALIZED) {
+      this.applySkySurveyBackdropStatus(SkySurveyBackdropStatus.LOADING, message);
+      return;
+    }
+    if (phase === SkyGpuRendererPhase.READY) {
+      this.applySkySurveyBackdropStatus(SkySurveyBackdropStatus.READY, message);
+      return;
+    }
+    if (phase === SkyGpuRendererPhase.FAILED || phase === SkyGpuRendererPhase.FALLBACK ||
+      phase === SkyGpuRendererPhase.CONTEXT_LOST) {
+      this.applySkySurveyBackdropStatus(SkySurveyBackdropStatus.FAILED, message);
+      return;
+    }
+    if (phase === SkyGpuRendererPhase.PAUSED) {
+      this.applySkySurveyBackdropStatus(SkySurveyBackdropStatus.DISABLED, message);
     }
   }
 

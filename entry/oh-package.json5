@@ -5,5 +5,7 @@
   "main": "",
   "author": "StarFinding Team",
   "license": "Apache-2.0",
-  "dependencies": {}
+  "dependencies": {
+    "libsky_renderer.so": "file:./src/main/cpp/types/libsky_renderer"
+  }
 }

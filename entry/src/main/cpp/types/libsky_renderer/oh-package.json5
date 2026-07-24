@@ -1,0 +1,7 @@
+{
+  "name": "libsky_renderer.so",
+  "version": "1.0.0",
+  "description": "StarFinding 原生天球渲染窄接口声明",
+  "main": "",
+  "types": "./index.d.ts"
+}
