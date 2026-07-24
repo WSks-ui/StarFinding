@@ -223,10 +223,11 @@ function emptyNormalSkyScene(): NormalSkyScene {
 }
 
 /*
- * 完整目录场景在交互期间最多约 30fps。摄影底图拥有独立的显示帧快照，可继续按 VSync
- * 跟手；恒星筛选、星座线、标签和地平遮罩不再抢占每一个 60/120Hz 显示帧。
+ * MatePad 11.5 2026 的屏幕可运行在 120 Hz，而完整天球目录以 60 Hz 重投影已经足够。
+ * 10 ms 门槛让 60 Hz 屏幕逐帧更新，并在 120 Hz 屏幕上稳定隔帧一次，避免追逐
+ * 8.3 ms 触摸事件造成高低帧交替。
  */
-const NORMAL_SCENE_MIN_FRAME_INTERVAL_NS: number = 33333333.0;
+const NORMAL_SCENE_MIN_FRAME_INTERVAL_NS: number = 10000000.0;
 
 /**
  * 普通星图交互更新跟随 ArkUI 下一显示帧执行，避免固定 16ms 定时器等待时间与场景构建耗时相加。
@@ -458,6 +459,9 @@ struct Index {
     });
   private normalSceneSettleTimer: number = -1;
   private normalSceneInteractive: boolean = false;
+  private normalPanActive: boolean = false;
+  private normalPinchActive: boolean = false;
+  private normalRotationActive: boolean = false;
   private normalInertiaTimer: number = -1;
   private normalFlyTimer: number = -1;
   private lastPanOffsetX: number = 0.0;
@@ -996,11 +1000,7 @@ struct Index {
             heightPixels: this.skyViewportHeight,
             photographyBackdropVisible: this.hasVisibleSkySurveyBackdrop(),
             onObjectSelected: (objectId: string): void => {
-              /*
-               * 摄影层按显示帧跟手，而目录对象为控制负载最多约 30fps 更新。交互尚未
-               * 收敛时两层可能短暂相差一两帧，此时忽略点击比使用旧屏幕坐标误选更安全。
-               * 停手后的精确场景重建完成后，正常点击会立即恢复。
-               */
+              // 拖动事务中目录坐标仍持续变化，停手后的最终重建完成前不执行旧坐标命中。
               if (this.normalSceneInteractive) {
                 return;
               }
@@ -1030,6 +1030,8 @@ struct Index {
           .onActionStart(() => {
             this.stopNormalInertia();
             this.stopNormalFly();
+            this.normalPanActive = true;
+            this.markNormalSceneInteractive();
             this.lastPanOffsetX = 0.0;
             this.lastPanOffsetY = 0.0;
           })
@@ -1045,12 +1047,19 @@ struct Index {
             }
           })
           .onActionEnd((event: GestureEvent) => {
-            if (this.skyMode === 1) this.startNormalInertia(event.velocityX, event.velocityY);
+            this.normalPanActive = false;
+            if (this.skyMode === 1) {
+              this.startNormalInertia(event.velocityX, event.velocityY);
+            } else {
+              this.requestNormalSceneSettle();
+            }
           }),
         PinchGesture({ fingers: 2 })
           .onActionStart(() => {
             this.stopNormalInertia();
             this.stopNormalFly();
+            this.normalPinchActive = true;
+            this.markNormalSceneInteractive();
             this.normalSkyGestureController.beginPointerScale();
           })
           .onActionUpdate((event: GestureEvent) => {
@@ -1064,11 +1073,17 @@ struct Index {
               }
             }
           })
-          .onActionEnd(() => { this.normalSkyGestureController.endPointerScale(); }),
+          .onActionEnd(() => {
+            this.normalPinchActive = false;
+            this.normalSkyGestureController.endPointerScale();
+            this.requestNormalSceneSettle();
+          }),
         RotationGesture({ fingers: 2 })
           .onActionStart(() => {
             this.stopNormalInertia();
             this.stopNormalFly();
+            this.normalRotationActive = true;
+            this.markNormalSceneInteractive();
             this.normalSkyGestureController.beginPointerRotation();
           })
           .onActionUpdate((event: GestureEvent) => {
@@ -1082,7 +1097,11 @@ struct Index {
               }
             }
           })
-          .onActionEnd(() => { this.normalSkyGestureController.endPointerRotation(); })
+          .onActionEnd(() => {
+            this.normalRotationActive = false;
+            this.normalSkyGestureController.endPointerRotation();
+            this.requestNormalSceneSettle();
+          })
       )
     )
   }
@@ -1598,7 +1617,7 @@ struct Index {
       if (this.skyMode === 0) this.updateProjectedTargets(true);
       if (this.skyMode === 1) {
         this.prewarmGestureModel();
-        // 从其他工作区返回时立即恢复精确目录与摄影底图，不能等待下一次触摸或分钟定时器。
+        // 从其他工作区返回时立即恢复精确目录，不能等待下一次触摸或分钟定时器。
         this.updateNormalScene();
       }
     }
@@ -2647,9 +2666,9 @@ struct Index {
     if (interactive) {
       this.markNormalSceneInteractive();
       /*
-       * 恢复手势接入前验证过的稳定链路：每个显示帧最多重建一次交互场景。
-       * NormalSkySceneService 会在 interactive=true 时减少标签和地平遮罩采样，
-       * 但仍使用真实球面投影，因此拖动、旋转、缩放不会累积 Canvas 仿射误差。
+       * 目录层恢复已通过真机验证的球面重投影链路。上一版把旧视口整体做仿射变换，
+       * 长距离拖动后没有新星可补入，宽视场和天极附近还会产生旋转、缩放锚点漂移。
+       * 正式高清银河将由 Native GPU 使用同一四元数绘制，不再把二维近似放回此链路。
        */
       if (this.normalSceneFramePending) return;
       this.normalSceneFramePending = true;
@@ -2668,24 +2687,19 @@ struct Index {
     if (!this.normalSceneFramePending) {
       return;
     }
-    this.normalSceneFramePending = false;
     if (this.activeSection !== 0 || this.skyMode !== 1) {
+      this.normalSceneFramePending = false;
       return;
     }
-
-    /*
-     * 摄影层先消费最新四元数快照，目录层是否达到重建间隔不会阻塞它。
-     * 这样拖动、旋转和缩放的视觉反馈不再等待恒星查询及标签避让完成。
-     */
-    this.syncNormalBackdropViewport();
     if (this.lastNormalSceneFrameTimeNs > 0.0 &&
       frameTimeInNano - this.lastNormalSceneFrameTimeNs < NORMAL_SCENE_MIN_FRAME_INTERVAL_NS) {
-      // 未达到目录层重建间隔时继续等待下一 VSync，但摄影背景已经完成本帧更新。
-      this.normalSceneFramePending = true;
       this.getUIContext().postFrameCallback(this.normalSceneFrameCallback);
       return;
     }
+    this.normalSceneFramePending = false;
     this.lastNormalSceneFrameTimeNs = frameTimeInNano;
+    // 目录和可选旧摄影层读取同一份视口；正式默认导航模式只执行目录球面投影。
+    this.syncNormalBackdropViewport();
     this.rebuildNormalScene();
   }
 
@@ -2695,15 +2709,34 @@ struct Index {
     }
     if (this.normalSceneSettleTimer >= 0) {
       clearTimeout(this.normalSceneSettleTimer);
+      this.normalSceneSettleTimer = -1;
     }
-    // 停手后再恢复完整星等、标签和细地平遮罩，避免精细重建抢占最后几帧惯性动画。
+  }
+
+  /**
+   * 只在真实指针事务、惯性、搜索飞行和单掌事务都结束后恢复精确天球。
+   * 旧实现按“140ms 没收到事件”猜测停手；一旦主线程卡住，定时器会在手指仍按下时
+   * 触发完整重建并继续放大卡顿。这里改由明确生命周期收敛。
+   */
+  private requestNormalSceneSettle(): void {
+    if (this.normalPanActive || this.normalPinchActive || this.normalRotationActive ||
+      this.normalInertiaTimer >= 0 || this.normalFlyTimer >= 0 || this.handTransformActive) {
+      return;
+    }
+    if (this.normalSceneSettleTimer >= 0) {
+      clearTimeout(this.normalSceneSettleTimer);
+    }
     this.normalSceneSettleTimer = setTimeout(() => {
       this.normalSceneSettleTimer = -1;
+      if (this.normalPanActive || this.normalPinchActive || this.normalRotationActive ||
+        this.normalInertiaTimer >= 0 || this.normalFlyTimer >= 0 || this.handTransformActive) {
+        return;
+      }
       this.normalSceneInteractive = false;
       if (this.activeSection === 0 && this.skyMode === 1) {
         this.updateNormalScene();
       }
-    }, 140);
+    }, 90);
   }
 
   private clearScheduledNormalSceneUpdate(): void {
@@ -2935,7 +2968,7 @@ struct Index {
     const scale: number = this.normalViewState.fieldOfViewDegrees / Math.max(0.001, target);
     this.applyNormalViewState(NormalSkyViewStateService.zoomAt(this.normalViewState,
       this.normalSkySize(), scale, this.skyViewportWidth / 2.0, this.skyViewportHeight / 2.0));
-    // 视场滑块会连续回调，必须走交互帧限流；停手 140ms 后再恢复完整目录精度。
+    // 视场滑块会连续回调，必须走交互帧限流；事务结束后再恢复完整目录精度。
     this.scheduleNormalSceneUpdate(true);
   }
 
@@ -2991,6 +3024,7 @@ struct Index {
 
   private startNormalFly(destination: NormalSkyViewState): void {
     this.clearNormalMotion();
+    this.markNormalSceneInteractive();
     const source: NormalSkyViewState = this.normalViewState;
     const startedAtMs: number = Date.now();
     this.normalFlyTimer = setInterval(() => {
@@ -3002,6 +3036,7 @@ struct Index {
       this.scheduleNormalSceneUpdate(true);
       if (linearProgress >= 1.0) {
         this.stopNormalFly();
+        this.requestNormalSceneSettle();
       }
     }, 16);
   }
@@ -3011,8 +3046,10 @@ struct Index {
     const initialVelocityX: number = Number.isFinite(velocityX) ? velocityX : 0.0;
     const initialVelocityY: number = Number.isFinite(velocityY) ? velocityY : 0.0;
     if (Math.abs(initialVelocityX) + Math.abs(initialVelocityY) < 120.0) {
+      this.requestNormalSceneSettle();
       return;
     }
+    this.markNormalSceneInteractive();
     const durationMs: number = 320.0;
     const startedAtMs: number = Date.now();
     let previousAtMs: number = startedAtMs;
@@ -3029,6 +3066,7 @@ struct Index {
       this.scheduleNormalSceneUpdate(true);
       if (progress >= 1.0) {
         this.stopNormalInertia();
+        this.requestNormalSceneSettle();
       }
     }, 16);
   }
@@ -3089,8 +3127,8 @@ struct Index {
   /**
    * 统一结束普通星图的高频交互事务。
    *
-   * 页面切换、模式切换和 Ability 退出都必须清除待处理帧、惯性收敛定时器，并把摄影
-   * 控制器恢复为精细网格；否则返回星图后可能长期停留在上一段交互的粗网格和旧命中场景。
+   * 页面切换、模式切换和 Ability 退出都必须清除待处理帧、惯性收敛定时器；
+   * 否则返回星图后可能继续消费上一段交互的帧并留下旧命中场景。
    */
   private finishNormalSceneInteraction(): void {
     this.clearScheduledNormalSceneUpdate();
@@ -3099,7 +3137,9 @@ struct Index {
       this.normalSceneSettleTimer = -1;
     }
     this.normalSceneInteractive = false;
-    this.syncNormalBackdropViewport(true);
+    this.normalPanActive = false;
+    this.normalPinchActive = false;
+    this.normalRotationActive = false;
   }
 
   private applyHandLandmarks(result: HandLandmarkAnalysisResult): void {
@@ -3180,8 +3220,12 @@ struct Index {
   }
 
   private endSingleHandTransform(): void {
+    const wasActive: boolean = this.handTransformActive;
     this.handTransformActive = false;
     this.normalSkyGestureController.endHandTransform();
+    if (wasActive) {
+      this.requestNormalSceneSettle();
+    }
   }
 
   private singleHandTransformStatus(update: NormalSkyGestureUpdate): string {
