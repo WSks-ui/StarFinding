@@ -29,8 +29,12 @@ export class SkySurveyBackdropService {
   private static readonly RAW_FILE_NAME: string = 'sky_survey_eso_visible_6000x3000.png';
   private static readonly SOURCE_WIDTH: number = 6000;
   private static readonly SOURCE_HEIGHT: number = 3000;
-  private static readonly MINIMUM_VISIBLE_FIELD_OF_VIEW: number = 20.0;
-  private static readonly FULL_VISIBLE_FIELD_OF_VIEW: number = 40.0;
+  /*
+   * 6000×3000 全天图在约 55° 以下已经不足以一对一覆盖 Pad 横向像素。
+   * 继续放大会把源图细节强行拉伸成色块，因此小视场必须回到清晰的目录导航星图。
+   */
+  private static readonly MINIMUM_VISIBLE_FIELD_OF_VIEW: number = 55.0;
+  private static readonly FULL_VISIBLE_FIELD_OF_VIEW: number = 70.0;
 
   private pixelMap: image.PixelMap | undefined = undefined;
   private loadPromise: Promise<image.PixelMap> | undefined = undefined;

@@ -33,6 +33,8 @@ export struct NormalSkyMap {
   @Prop @Watch('onRenderInputChanged') widthPixels: number = 1.0;
   @Prop @Watch('onRenderInputChanged') heightPixels: number = 1.0;
   @Prop @Watch('onBackdropVisibilityChanged') photographyBackdropVisible: boolean = false;
+  @Prop @Watch('onGpuOverlayStateChanged') gpuStaticCatalogVisible: boolean = false;
+  @Prop @Watch('onGpuOverlayStateChanged') interactionActive: boolean = false;
   onObjectSelected: (objectId: string) => void = (_objectId: string): void => {};
 
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
@@ -105,6 +107,15 @@ export struct NormalSkyMap {
     this.drawScene();
   }
 
+  /**
+   * GPU 目录可用时，手势事务中只让原生天球持续绘制，清空旧 Canvas 投影。
+   * 停手后的最终球面重建会一次性恢复标签、深空图符、动态天体和命中数据。
+   */
+  private onGpuOverlayStateChanged(): void {
+    this.lastStaticRevision = -1;
+    this.drawScene();
+  }
+
   private drawScene(): void {
     if (!this.staticCanvasReady && !this.dynamicCanvasReady) return;
     const width: number = Math.max(1.0, this.widthPixels);
@@ -123,13 +134,18 @@ export struct NormalSkyMap {
 
   private drawStaticScene(width: number, height: number): void {
     this.context.clearRect(0.0, 0.0, width, height);
+    if (this.gpuStaticCatalogVisible && this.interactionActive) {
+      return;
+    }
     this.drawSkyBackground(width, height);
     this.drawGalacticPlane(this.scene.galacticPlaneLines);
     this.drawPolylines(this.scene.gridLines, '#29404E', 0.38, 0.7);
     this.drawPolylines(this.scene.eclipticLines, '#B69955', 0.68, 1.0);
     const constellationOpacity: number =
       this.scene.viewportSnapshot.fieldOfViewDegrees >= 100.0 ? 0.52 : 0.70;
-    this.drawPolylines(this.scene.constellationLines, '#426B82', constellationOpacity, 1.0);
+    if (!this.gpuStaticCatalogVisible) {
+      this.drawPolylines(this.scene.constellationLines, '#426B82', constellationOpacity, 1.0);
+    }
     this.drawObjects(this.scene.staticObjects, width, height, this.photographyBackdropVisible);
     this.resetContextState();
   }
@@ -184,6 +200,10 @@ export struct NormalSkyMap {
     const staticContext: CanvasRenderingContext2D = this.context;
     this.context = this.dynamicContext;
     this.context.clearRect(0.0, 0.0, width, height);
+    if (this.gpuStaticCatalogVisible && this.interactionActive) {
+      this.context = staticContext;
+      return;
+    }
     this.drawTrajectoryLines(this.scene.trajectoryLines);
     this.drawHorizonMask(this.scene.horizonMask);
     this.drawPolylines(this.scene.horizonLines, '#78C9C5', 0.88, 1.4);

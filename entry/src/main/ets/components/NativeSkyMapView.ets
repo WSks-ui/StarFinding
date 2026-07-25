@@ -1,7 +1,9 @@
-import { SkyGpuRendererPhase } from '../models/SkyRenderModels';
+import { common } from '@kit.AbilityKit';
+import { SkyGpuRendererPhase, SkyNativeRendererStatus } from '../models/SkyRenderModels';
 import { NativeSkyRenderBridge } from '../services/NativeSkyRenderBridge';
+import { NativeSkyTextureAssetService } from '../services/NativeSkyTextureAssetService';
 
-const NATIVE_SKY_COMPONENT_ID: string = 'starfinding-native-sky';
+export const NATIVE_SKY_COMPONENT_ID: string = 'starfinding-native-sky';
 const NATIVE_STATUS_POLL_INTERVAL_MS: number = 80;
 
 /**
@@ -12,17 +14,34 @@ const NATIVE_STATUS_POLL_INTERVAL_MS: number = 80;
 export struct NativeSkyMapView {
   @Prop widthPixels: number = 1.0;
   @Prop heightPixels: number = 1.0;
+  @Prop @Watch('onFrameInputChanged') snapshotRevision: number = 0;
+  @Prop quaternionX: number = 0.0;
+  @Prop quaternionY: number = 0.0;
+  @Prop quaternionZ: number = 0.0;
+  @Prop quaternionW: number = 1.0;
+  @Prop fieldOfViewDegrees: number = 100.0;
+  @Prop timestampMs: number = 0.0;
+  @Prop @Watch('onFrameInputChanged') layerMask: number = 3;
   onPhaseChange: (phase: SkyGpuRendererPhase, message: string) => void =
     (_phase: SkyGpuRendererPhase, _message: string): void => {};
+  onCatalogReadyChange: (ready: boolean) => void = (_ready: boolean): void => {};
   private statusTimerId: number = -1;
   private lastPublishedPhase: SkyGpuRendererPhase = SkyGpuRendererPhase.UNINITIALIZED;
+  private lastPublishedCatalogReady: boolean = false;
+  private surfaceReady: boolean = false;
+  private assetLoadGeneration: number = 0;
+  /** 固定复用 10 个数字，拖动期间不为每一帧重新分配 ArrayBuffer。 */
+  private frameBuffer: Float64Array = new Float64Array(10);
 
   aboutToAppear(): void {
     this.onPhaseChange(SkyGpuRendererPhase.SURFACE_WAITING, '正在创建 GPU 天球表面');
   }
 
   aboutToDisappear(): void {
+    this.surfaceReady = false;
+    this.assetLoadGeneration++;
     this.stopStatusPolling();
+    this.publishCatalogReady(false);
     this.onPhaseChange(SkyGpuRendererPhase.PAUSED, 'GPU 天球表面已暂停');
   }
 
@@ -36,13 +55,64 @@ export struct NativeSkyMapView {
       .height(Math.max(1.0, this.heightPixels))
       .hitTestBehavior(HitTestMode.None)
       .onLoad(() => {
-        this.publishPhase(SkyGpuRendererPhase.SURFACE_WAITING, 'GPU 天球表面已创建，正在验证首帧');
+        this.surfaceReady = true;
+        const generation: number = ++this.assetLoadGeneration;
+        this.publishPhase(SkyGpuRendererPhase.SURFACE_WAITING, 'GPU 天球表面已创建，正在加载银河纹理');
         this.startStatusPolling();
+        this.submitCurrentFrame();
+        this.loadTexture(generation);
       })
       .onDestroy(() => {
+        this.surfaceReady = false;
+        this.assetLoadGeneration++;
         this.stopStatusPolling();
+        this.publishCatalogReady(false);
         this.onPhaseChange(SkyGpuRendererPhase.PAUSED, 'GPU 天球表面已销毁');
       })
+  }
+
+  private onFrameInputChanged(): void {
+    if (this.surfaceReady) {
+      this.submitCurrentFrame();
+    }
+  }
+
+  private submitCurrentFrame(): void {
+    this.frameBuffer[0] = this.snapshotRevision;
+    this.frameBuffer[1] = this.quaternionX;
+    this.frameBuffer[2] = this.quaternionY;
+    this.frameBuffer[3] = this.quaternionZ;
+    this.frameBuffer[4] = this.quaternionW;
+    this.frameBuffer[5] = this.fieldOfViewDegrees;
+    this.frameBuffer[6] = this.widthPixels;
+    this.frameBuffer[7] = this.heightPixels;
+    this.frameBuffer[8] = this.timestampMs;
+    this.frameBuffer[9] = this.layerMask;
+    NativeSkyRenderBridge.submitFrame(NATIVE_SKY_COMPONENT_ID, this.frameBuffer);
+  }
+
+  private async loadTexture(generation: number): Promise<void> {
+    const context: common.UIAbilityContext | undefined =
+      AppStorage.get<common.UIAbilityContext>('uiAbilityContext');
+    if (context === undefined) {
+      this.stopStatusPolling();
+      this.publishPhase(SkyGpuRendererPhase.FAILED, '应用资源上下文未就绪，已保留导航星图');
+      return;
+    }
+    try {
+      await NativeSkyTextureAssetService.ensureUploaded(context, NATIVE_SKY_COMPONENT_ID);
+      if (generation === this.assetLoadGeneration && this.surfaceReady) {
+        this.submitCurrentFrame();
+      }
+    } catch (error) {
+      if (generation !== this.assetLoadGeneration) {
+        return;
+      }
+      this.stopStatusPolling();
+      const failure: Error = error as Error;
+      this.publishPhase(SkyGpuRendererPhase.FAILED,
+        `银河纹理加载失败：${failure.message.length > 0 ? failure.message : failure}`);
+    }
   }
 
   private startStatusPolling(): void {
@@ -61,9 +131,12 @@ export struct NativeSkyMapView {
   }
 
   private pollNativeStatus(): void {
-    const status = NativeSkyRenderBridge.getRendererStatus(NATIVE_SKY_COMPONENT_ID);
+    const status: SkyNativeRendererStatus =
+      NativeSkyRenderBridge.getRendererStatus(NATIVE_SKY_COMPONENT_ID);
     this.publishPhase(status.phase, NativeSkyRenderBridge.userMessage(status));
-    if (status.phase === SkyGpuRendererPhase.READY || status.phase === SkyGpuRendererPhase.FAILED ||
+    this.publishCatalogReady(status.staticCatalogReady);
+    if ((status.phase === SkyGpuRendererPhase.READY && status.staticCatalogReady) ||
+      status.phase === SkyGpuRendererPhase.FAILED ||
       status.phase === SkyGpuRendererPhase.CONTEXT_LOST || status.phase === SkyGpuRendererPhase.FALLBACK) {
       this.stopStatusPolling();
     }
@@ -75,5 +148,11 @@ export struct NativeSkyMapView {
     }
     this.lastPublishedPhase = phase;
     this.onPhaseChange(phase, message);
+  }
+
+  private publishCatalogReady(ready: boolean): void {
+    if (ready === this.lastPublishedCatalogReady) return;
+    this.lastPublishedCatalogReady = ready;
+    this.onCatalogReadyChange(ready);
   }
 }

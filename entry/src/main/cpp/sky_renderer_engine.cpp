@@ -1,7 +1,9 @@
 #include "sky_renderer_engine.h"
 
 #include "sky_egl_context.h"
+#include "sky_catalog_buffers.h"
 #include "sky_shader_program.h"
+#include "sky_texture_loader.h"
 
 #include <GLES3/gl3.h>
 #include <hilog/log.h>
@@ -54,6 +56,78 @@ void SkyRendererEngine::Resize(uint64_t width, uint64_t height)
         std::lock_guard<std::mutex> lock(mutex_);
         width_ = std::max<uint64_t>(1, width);
         height_ = std::max<uint64_t>(1, height);
+        renderRequested_ = true;
+    }
+    condition_.notify_one();
+}
+
+void SkyRendererEngine::SubmitFrame(const SkyFrameSnapshot& frame)
+{
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        latestFrame_ = frame;
+        renderRequested_ = true;
+    }
+    condition_.notify_one();
+}
+
+void SkyRendererEngine::SubmitTextureData(std::shared_ptr<const std::vector<uint8_t>> textureData)
+{
+    if (textureData == nullptr || textureData->empty()) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        textureData_ = std::move(textureData);
+        ++textureRevision_;
+        renderRequested_ = true;
+    }
+    condition_.notify_one();
+}
+
+void SkyRendererEngine::SubmitStaticCatalog(std::shared_ptr<const std::vector<float>> catalogData)
+{
+    if (catalogData == nullptr || catalogData->empty()) return;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        staticCatalogData_ = std::move(catalogData);
+        ++staticCatalogRevision_;
+        renderRequested_ = true;
+    }
+    condition_.notify_one();
+}
+
+void SkyRendererEngine::SubmitLineCatalog(std::shared_ptr<const std::vector<float>> catalogData)
+{
+    if (catalogData == nullptr || catalogData->empty()) return;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        lineCatalogData_ = std::move(catalogData);
+        ++lineCatalogRevision_;
+        renderRequested_ = true;
+    }
+    condition_.notify_one();
+}
+
+void SkyRendererEngine::SubmitDynamicObjects(std::shared_ptr<const std::vector<float>> objectData)
+{
+    if (objectData == nullptr || objectData->empty()) return;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        dynamicObjectData_ = std::move(objectData);
+        ++dynamicObjectRevision_;
+        renderRequested_ = true;
+    }
+    condition_.notify_one();
+}
+
+void SkyRendererEngine::SubmitDeepSkyObjects(std::shared_ptr<const std::vector<float>> objectData)
+{
+    if (objectData == nullptr || objectData->empty()) return;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        deepSkyObjectData_ = std::move(objectData);
+        ++deepSkyObjectRevision_;
         renderRequested_ = true;
     }
     condition_.notify_one();
@@ -115,12 +189,20 @@ void SkyRendererEngine::RenderLoop()
         return;
     }
 
+    SkyCatalogBuffers catalogs;
+    if (!catalogs.Create(error)) {
+        UpdatePhase(SkyRendererPhase::Failed, error);
+        OH_LOG_Print(LOG_APP, LOG_ERROR, SKY_LOG_DOMAIN, SKY_LOG_TAG,
+            "surface %{public}s catalog shader failed: %{public}s", surfaceId_.c_str(), error.c_str());
+        return;
+    }
+
     GLint maxTextureSize = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
     {
         std::lock_guard<std::mutex> lock(mutex_);
         status_.phase = SkyRendererPhase::AssetsLoading;
-        status_.message = "shader is ready; waiting for the first frame";
+        status_.message = "shader is ready; waiting for sky texture";
         status_.eglVendor = egl.EglVendor();
         status_.eglVersion = egl.EglVersion();
         status_.glVersion = GlText(GL_VERSION);
@@ -128,13 +210,33 @@ void SkyRendererEngine::RenderLoop()
         status_.maxTextureSize = maxTextureSize;
     }
     OH_LOG_Print(LOG_APP, LOG_INFO, SKY_LOG_DOMAIN, SKY_LOG_TAG,
-        "surface %{public}s ready; EGL=%{public}s %{public}s; GL=%{public}s; renderer=%{public}s; maxTexture=%{public}d",
+        "surface %{public}s context ready; EGL=%{public}s %{public}s; GL=%{public}s; renderer=%{public}s; maxTexture=%{public}d",
         surfaceId_.c_str(), egl.EglVendor().c_str(), egl.EglVersion().c_str(), GlText(GL_VERSION),
         GlText(GL_RENDERER), maxTextureSize);
 
+    SkyTextureLoader texture;
+    uint64_t uploadedTextureRevision = 0;
+    uint64_t uploadedStaticCatalogRevision = 0;
+    uint64_t uploadedLineCatalogRevision = 0;
+    uint64_t uploadedDynamicObjectRevision = 0;
+    uint64_t uploadedDeepSkyObjectRevision = 0;
+    bool catalogReadyLogged = false;
+    bool dynamicCatalogReadyLogged = false;
+    bool deepSkyCatalogReadyLogged = false;
     while (true) {
         uint64_t width = 1;
         uint64_t height = 1;
+        SkyFrameSnapshot frame;
+        std::shared_ptr<const std::vector<uint8_t>> pendingTextureData;
+        uint64_t pendingTextureRevision = 0;
+        std::shared_ptr<const std::vector<float>> pendingStaticCatalogData;
+        std::shared_ptr<const std::vector<float>> pendingLineCatalogData;
+        std::shared_ptr<const std::vector<float>> pendingDynamicObjectData;
+        std::shared_ptr<const std::vector<float>> pendingDeepSkyObjectData;
+        uint64_t pendingStaticCatalogRevision = 0;
+        uint64_t pendingLineCatalogRevision = 0;
+        uint64_t pendingDynamicObjectRevision = 0;
+        uint64_t pendingDeepSkyObjectRevision = 0;
         {
             std::unique_lock<std::mutex> lock(mutex_);
             condition_.wait(lock, [this]() { return !running_ || renderRequested_; });
@@ -143,14 +245,127 @@ void SkyRendererEngine::RenderLoop()
             }
             width = width_;
             height = height_;
+            frame = latestFrame_;
+            pendingTextureData = textureData_;
+            pendingTextureRevision = textureRevision_;
+            pendingStaticCatalogData = staticCatalogData_;
+            pendingLineCatalogData = lineCatalogData_;
+            pendingDynamicObjectData = dynamicObjectData_;
+            pendingDeepSkyObjectData = deepSkyObjectData_;
+            pendingStaticCatalogRevision = staticCatalogRevision_;
+            pendingLineCatalogRevision = lineCatalogRevision_;
+            pendingDynamicObjectRevision = dynamicObjectRevision_;
+            pendingDeepSkyObjectRevision = deepSkyObjectRevision_;
             renderRequested_ = false;
+        }
+
+        if (pendingTextureData != nullptr && pendingTextureRevision > uploadedTextureRevision) {
+            UpdatePhase(SkyRendererPhase::AssetsLoading, "decoding 6000x3000 sky texture");
+            if (!texture.DecodeAndUpload(*pendingTextureData, error)) {
+                UpdatePhase(SkyRendererPhase::Failed, error);
+                OH_LOG_Print(LOG_APP, LOG_ERROR, SKY_LOG_DOMAIN, SKY_LOG_TAG,
+                    "surface %{public}s texture failed: %{public}s", surfaceId_.c_str(), error.c_str());
+                break;
+            }
+            uploadedTextureRevision = pendingTextureRevision;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                status_.textureWidth = texture.Width();
+                status_.textureHeight = texture.Height();
+                status_.textureMemoryBytes = texture.EstimatedMemoryBytes();
+                status_.message = "sky texture uploaded; waiting for presentation";
+            }
+            OH_LOG_Print(LOG_APP, LOG_INFO, SKY_LOG_DOMAIN, SKY_LOG_TAG,
+                "surface %{public}s texture ready: %{public}ux%{public}u, estimatedBytes=%{public}llu",
+                surfaceId_.c_str(), texture.Width(), texture.Height(),
+                static_cast<unsigned long long>(texture.EstimatedMemoryBytes()));
+        }
+
+        if (pendingStaticCatalogData != nullptr &&
+            pendingStaticCatalogRevision > uploadedStaticCatalogRevision) {
+            if (!catalogs.UploadStars(*pendingStaticCatalogData, error)) {
+                UpdatePhase(SkyRendererPhase::Failed, error);
+                OH_LOG_Print(LOG_APP, LOG_ERROR, SKY_LOG_DOMAIN, SKY_LOG_TAG,
+                    "surface %{public}s star catalog failed: %{public}s", surfaceId_.c_str(), error.c_str());
+                break;
+            }
+            uploadedStaticCatalogRevision = pendingStaticCatalogRevision;
+        }
+        if (pendingLineCatalogData != nullptr && pendingLineCatalogRevision > uploadedLineCatalogRevision) {
+            if (!catalogs.UploadLines(*pendingLineCatalogData, error)) {
+                UpdatePhase(SkyRendererPhase::Failed, error);
+                OH_LOG_Print(LOG_APP, LOG_ERROR, SKY_LOG_DOMAIN, SKY_LOG_TAG,
+                    "surface %{public}s line catalog failed: %{public}s", surfaceId_.c_str(), error.c_str());
+                break;
+            }
+            uploadedLineCatalogRevision = pendingLineCatalogRevision;
+        }
+        if (pendingDynamicObjectData != nullptr &&
+            pendingDynamicObjectRevision > uploadedDynamicObjectRevision) {
+            if (!catalogs.UploadDynamicObjects(*pendingDynamicObjectData, error)) {
+                UpdatePhase(SkyRendererPhase::Failed, error);
+                OH_LOG_Print(LOG_APP, LOG_ERROR, SKY_LOG_DOMAIN, SKY_LOG_TAG,
+                    "surface %{public}s dynamic object catalog failed: %{public}s",
+                    surfaceId_.c_str(), error.c_str());
+                break;
+            }
+            uploadedDynamicObjectRevision = pendingDynamicObjectRevision;
+            std::lock_guard<std::mutex> lock(mutex_);
+            status_.dynamicObjectCount = catalogs.DynamicObjectCount();
+            status_.bufferMemoryBytes = catalogs.BufferMemoryBytes();
+            if (!dynamicCatalogReadyLogged) {
+                dynamicCatalogReadyLogged = true;
+                OH_LOG_Print(LOG_APP, LOG_INFO, SKY_LOG_DOMAIN, SKY_LOG_TAG,
+                    "surface %{public}s dynamic objects ready: count=%{public}u",
+                    surfaceId_.c_str(), catalogs.DynamicObjectCount());
+            }
+        }
+        if (pendingDeepSkyObjectData != nullptr &&
+            pendingDeepSkyObjectRevision > uploadedDeepSkyObjectRevision) {
+            if (!catalogs.UploadDeepSkyObjects(*pendingDeepSkyObjectData, error)) {
+                UpdatePhase(SkyRendererPhase::Failed, error);
+                OH_LOG_Print(LOG_APP, LOG_ERROR, SKY_LOG_DOMAIN, SKY_LOG_TAG,
+                    "surface %{public}s deep sky catalog failed: %{public}s",
+                    surfaceId_.c_str(), error.c_str());
+                break;
+            }
+            uploadedDeepSkyObjectRevision = pendingDeepSkyObjectRevision;
+            std::lock_guard<std::mutex> lock(mutex_);
+            status_.deepSkyObjectCount = catalogs.DeepSkyObjectCount();
+            status_.bufferMemoryBytes = catalogs.BufferMemoryBytes();
+            if (!deepSkyCatalogReadyLogged) {
+                deepSkyCatalogReadyLogged = true;
+                OH_LOG_Print(LOG_APP, LOG_INFO, SKY_LOG_DOMAIN, SKY_LOG_TAG,
+                    "surface %{public}s deep sky objects ready: count=%{public}u",
+                    surfaceId_.c_str(), catalogs.DeepSkyObjectCount());
+            }
+        }
+        if (catalogs.Ready()) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            status_.staticCatalogReady = true;
+            status_.starCount = catalogs.StarCount();
+            status_.lineVertexCount = catalogs.LineVertexCount();
+            status_.dynamicObjectCount = catalogs.DynamicObjectCount();
+            status_.deepSkyObjectCount = catalogs.DeepSkyObjectCount();
+            status_.bufferMemoryBytes = catalogs.BufferMemoryBytes();
+            if (!catalogReadyLogged) {
+                catalogReadyLogged = true;
+                OH_LOG_Print(LOG_APP, LOG_INFO, SKY_LOG_DOMAIN, SKY_LOG_TAG,
+                    "surface %{public}s catalog ready: stars=%{public}u, lineVertices=%{public}u, bytes=%{public}llu",
+                    surfaceId_.c_str(), catalogs.StarCount(), catalogs.LineVertexCount(),
+                    static_cast<unsigned long long>(catalogs.BufferMemoryBytes()));
+            }
         }
 
         glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
-        shader.Bind();
+        if (texture.Ready()) {
+            texture.Bind();
+        }
+        shader.Bind(frame, width, height, texture.Ready());
         glDrawArrays(GL_TRIANGLES, 0, 3);
+        catalogs.Draw(frame, width, height);
         if (!egl.SwapBuffers(error)) {
             const SkyRendererStatus status = GetStatus();
             UpdatePhase(status.renderedFrames == 0 ? SkyRendererPhase::Failed : SkyRendererPhase::ContextLost,
@@ -162,14 +377,16 @@ void SkyRendererEngine::RenderLoop()
         {
             std::lock_guard<std::mutex> lock(mutex_);
             ++status_.renderedFrames;
-            if (status_.phase != SkyRendererPhase::Ready) {
-                // READY 的唯一依据是第一帧已经成功交换到 Surface，不能由 XComponent onLoad 代替。
+            if (texture.Ready() && status_.phase != SkyRendererPhase::Ready) {
+                // READY 的唯一依据是银河纹理首帧已经成功交换，纯色骨架不能冒充摄影底图就绪。
                 status_.phase = SkyRendererPhase::Ready;
-                status_.message = "first GPU frame presented";
+                status_.message = "first textured GPU frame presented";
             }
         }
     }
 
+    texture.Destroy();
+    catalogs.Destroy();
     shader.Destroy();
     egl.Destroy();
     OH_LOG_Print(LOG_APP, LOG_INFO, SKY_LOG_DOMAIN, SKY_LOG_TAG,

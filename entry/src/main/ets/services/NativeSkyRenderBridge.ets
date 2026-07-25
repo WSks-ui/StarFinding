@@ -21,13 +21,48 @@ export class NativeSkyRenderBridge {
       glVersion: nativeStatus.glVersion,
       glRenderer: nativeStatus.glRenderer,
       maxTextureSize: nativeStatus.maxTextureSize,
-      renderedFrames: nativeStatus.renderedFrames
+      renderedFrames: nativeStatus.renderedFrames,
+      textureWidth: nativeStatus.textureWidth,
+      textureHeight: nativeStatus.textureHeight,
+      textureMemoryBytes: nativeStatus.textureMemoryBytes,
+      staticCatalogReady: nativeStatus.staticCatalogReady,
+      starCount: nativeStatus.starCount,
+      lineVertexCount: nativeStatus.lineVertexCount,
+      dynamicObjectCount: nativeStatus.dynamicObjectCount,
+      deepSkyObjectCount: nativeStatus.deepSkyObjectCount,
+      bufferMemoryBytes: nativeStatus.bufferMemoryBytes
     };
+  }
+
+  static submitFrame(surfaceId: string, frame: Float64Array): boolean {
+    return skyRenderer.submitFrame(surfaceId, frame);
+  }
+
+  static submitTextureData(surfaceId: string, encodedBytes: Uint8Array): boolean {
+    return skyRenderer.submitTextureData(surfaceId, encodedBytes);
+  }
+
+  static submitStaticCatalog(surfaceId: string, catalog: Float32Array): boolean {
+    return skyRenderer.submitStaticCatalog(surfaceId, catalog);
+  }
+
+  static submitLineCatalog(surfaceId: string, catalog: Float32Array): boolean {
+    return skyRenderer.submitLineCatalog(surfaceId, catalog);
+  }
+
+  static submitDynamicObjects(surfaceId: string, objects: Float32Array): boolean {
+    return skyRenderer.submitDynamicObjects(surfaceId, objects);
+  }
+
+  static submitDeepSkyObjects(surfaceId: string, objects: Float32Array): boolean {
+    return skyRenderer.submitDeepSkyObjects(surfaceId, objects);
   }
 
   static userMessage(status: SkyNativeRendererStatus): string {
     if (status.phase === SkyGpuRendererPhase.READY) {
-      return `GPU 首帧已显示 · ${status.glRenderer}`;
+      const catalog: string = status.staticCatalogReady ?
+        ` · ${status.starCount.toLocaleString()} 星` : ' · 目录准备中';
+      return `GPU 银河已显示 · ${status.textureWidth}×${status.textureHeight}${catalog} · ${status.glRenderer}`;
     }
     if (status.phase === SkyGpuRendererPhase.FAILED || status.phase === SkyGpuRendererPhase.CONTEXT_LOST) {
       return status.message.length > 0 ? `GPU 天球渲染失败：${status.message}` : 'GPU 天球渲染失败';

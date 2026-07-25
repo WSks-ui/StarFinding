@@ -6,14 +6,11 @@ import { DeviceWorkspace } from '../components/DeviceWorkspace';
 import lazy { HuaweiArCameraView } from '../components/HuaweiArCameraView';
 import { NormalSkyControls } from '../components/NormalSkyControls';
 import { NormalSkyMap } from '../components/NormalSkyMap';
-import { NativeSkyMapView } from '../components/NativeSkyMapView';
+import { NativeSkyMapView, NATIVE_SKY_COMPONENT_ID } from '../components/NativeSkyMapView';
 import { NormalSkyOrientationOverlay } from '../components/NormalSkyOrientationOverlay';
 import { NormalSkyTimeControls } from '../components/NormalSkyTimeControls';
 import { PlanningDrawer } from '../components/PlanningDrawer';
 import { PostWorkspace } from '../components/PostWorkspace';
-import {
-  SkySurveyBackdropController
-} from '../components/SkySurveyMeshBackdrop';
 import { SkyWorkspace } from '../components/SkyWorkspace';
 import { TaskWorkspace } from '../components/TaskWorkspace';
 import { WorkspaceNavigationDock } from '../components/WorkspaceNavigationDock';
@@ -157,6 +154,7 @@ import {
   SimulationEntryDecision,
   SimulationEntryState,
   SkyBackdropMode,
+  SkySurveyBackdropService,
   SkySurveyBackdropStatus,
   TaskSessionStore,
   TaskSessionPresentationService,
@@ -171,6 +169,10 @@ import { HuaweiArPoseAdapter } from '../services/HuaweiArPoseAdapter';
 import { SkyDomeProjectionService } from '../services/SkyDomeProjectionService';
 import { SkyDomeSceneService } from '../services/SkyDomeSceneService';
 import { MotionTokens } from '../utils/MotionTokens';
+import { NativeSkyCatalogAssetService } from '../services/NativeSkyCatalogAssetService';
+import { NativeSkyDynamicObjectService } from '../services/NativeSkyDynamicObjectService';
+import { NativeSkyDeepSkyObjectService } from '../services/NativeSkyDeepSkyObjectService';
+import { NativeSkyRenderBridge } from '../services/NativeSkyRenderBridge';
 
 /** 星图首屏只展示少量重点目标；详情、搜索和规划统一使用 CelestialCatalog 的规范 ID。 */
 const FEATURED_TARGET_IDS: string[] = [
@@ -229,6 +231,10 @@ function emptyNormalSkyScene(): NormalSkyScene {
  * 8.3 ms 触摸事件造成高低帧交替。
  */
 const NORMAL_SCENE_MIN_FRAME_INTERVAL_NS: number = 10000000.0;
+const NATIVE_SKY_LAYER_CONSTELLATION_LINES: number = 1;
+const NATIVE_SKY_LAYER_STARS: number = 2;
+const NATIVE_SKY_LAYER_SOLAR_SYSTEM: number = 4;
+const NATIVE_SKY_LAYER_DEEP_SKY: number = 8;
 
 /**
  * 普通星图交互更新跟随 ArkUI 下一显示帧执行，避免固定 16ms 定时器等待时间与场景构建耗时相加。
@@ -284,11 +290,14 @@ struct Index {
   @State private normalLayers: SkyLayerVisibility = DEFAULT_SKY_LAYERS;
   @State private normalBackdropMode: SkyBackdropMode = SkyBackdropMode.NAVIGATION;
   /**
-   * 全天摄影纹理由独立 Drawing Canvas 组件持有，页面只保留真实绘制状态。
-   * READY 表示网格已经成功提交，NormalSkyMap 此时才隐藏重复星点并保持背景透明。
+   * 页面只保存 Native GPU 后端的真实状态。READY 表示 6000×3000 银河纹理首帧已经交换，
+   * NormalSkyMap 此时才透明并隐藏纹理中已有的普通恒星，加载或失败期间始终保留导航星图。
    */
   @State private skySurveyBackdropStatus: SkySurveyBackdropStatus =
     SkySurveyBackdropStatus.DISABLED;
+  /** 目录数据已被 NAPI 接受；与原生实际上传完成状态分开记录，避免重建 Surface 时误判。 */
+  @State private nativeSkyCatalogSubmitted: boolean = false;
+  @State private nativeSkyStaticCatalogReady: boolean = false;
   @State private normalTimeState: NormalSkyTimeState = NormalSkyTimeService.realtime();
   @State private normalLayerPanelOpen: boolean = false;
   @State private skyViewportWidth: number = 600;
@@ -450,16 +459,18 @@ struct Index {
   private normalSceneFramePending: boolean = false;
   private lastNormalSceneFrameTimeNs: number = 0.0;
   private normalViewportGeneration: number = 0;
-  private lastBackdropViewportGeneration: number = -1;
-  private lastBackdropInteractive: boolean = false;
-  private readonly skySurveyBackdropController: SkySurveyBackdropController =
-    new SkySurveyBackdropController();
+  /** 与 NativeSkyMapView 共用固定布局，手势热路径直接提交，不触发 Index 整页响应。 */
+  private nativeSkyFrameBuffer: Float64Array = new Float64Array(10);
   private readonly normalSceneFrameCallback: NormalSceneFrameCallback =
     new NormalSceneFrameCallback((frameTimeInNano: number): void => {
       this.flushNormalSceneFrame(frameTimeInNano);
     });
   private normalSceneSettleTimer: number = -1;
-  private normalSceneInteractive: boolean = false;
+  /**
+   * 这是渲染可见状态，不只是手势控制器内部标记，必须使用 @State。
+   * 否则手指按下后 NormalSkyMap 收不到变化，旧 Canvas 标签会盖在实时 GPU 天球上。
+   */
+  @State private normalSceneInteractive: boolean = false;
   private normalPanActive: boolean = false;
   private normalPinchActive: boolean = false;
   private normalRotationActive: boolean = false;
@@ -990,8 +1001,20 @@ struct Index {
             NativeSkyMapView({
               widthPixels: this.skyViewportWidth,
               heightPixels: this.skyViewportHeight,
+              snapshotRevision: this.normalViewportGeneration,
+              quaternionX: this.normalViewState.viewQuaternion.x,
+              quaternionY: this.normalViewState.viewQuaternion.y,
+              quaternionZ: this.normalViewState.viewQuaternion.z,
+              quaternionW: this.normalViewState.viewQuaternion.w,
+              fieldOfViewDegrees: this.normalViewState.fieldOfViewDegrees,
+              timestampMs: this.normalTimeState.timestampMs,
+              layerMask: this.nativeSkyLayerMask(),
               onPhaseChange: (phase: SkyGpuRendererPhase, message: string): void => {
                 this.applyNativeSkyRendererPhase(phase, message);
+              },
+              onCatalogReadyChange: (ready: boolean): void => {
+                // NAPI 接受与 GL 线程上传必须同时完成，才能隐藏 Canvas 静态目录。
+                this.nativeSkyStaticCatalogReady = ready && this.nativeSkyCatalogSubmitted;
               }
             })
           }
@@ -1000,6 +1023,8 @@ struct Index {
             widthPixels: this.skyViewportWidth,
             heightPixels: this.skyViewportHeight,
             photographyBackdropVisible: this.hasVisibleSkySurveyBackdrop(),
+            gpuStaticCatalogVisible: this.hasVisibleNativeSkyStaticCatalog(),
+            interactionActive: this.normalSceneInteractive,
             onObjectSelected: (objectId: string): void => {
               // 拖动事务中目录坐标仍持续变化，停手后的最终重建完成前不执行旧坐标命中。
               if (this.normalSceneInteractive) {
@@ -1235,9 +1260,9 @@ struct Index {
           }.width('100%')
 
           Row() {
-            this.TargetMetric('星等', this.magnitudeText())
-            this.TargetMetric('高度', this.targetAltitudeText())
-            this.TargetMetric('方位', this.targetAzimuthText())
+            this.TargetMetric(0)
+            this.TargetMetric(1)
+            this.TargetMetric(2)
           }
           .width('100%').height(64).backgroundColor($r('app.color.sky_background'))
           .borderRadius($r('app.float.corner_card'))
@@ -1246,23 +1271,22 @@ struct Index {
             .fontSize(14).lineHeight(22).fontColor($r('app.color.sky_text_secondary')).width('100%')
 
           Column({ space: 7 }) {
-            this.InfoLine('目标类型', this.selectedTypeText())
-            this.InfoLine('赤经 / 赤纬', this.coordinateText())
-            this.InfoLine('角尺寸', this.angularSizeText())
+            this.TargetInfoLine(0)
+            this.TargetInfoLine(1)
+            this.TargetInfoLine(2)
             if (this.selectedTarget().precision === CatalogPrecision.DYNAMIC) {
-              this.InfoLine('实时外观', this.solarSystemAppearanceText())
-              this.InfoLine('当前距离', this.solarSystemDistanceText())
+              this.TargetInfoLine(3)
+              this.TargetInfoLine(4)
             }
-            this.InfoLine('18mm 适配', this.selectedTarget().recommendedFor18mm ? '推荐广角拍摄' : '适合观测或环境构图')
+            this.TargetInfoLine(5)
           }.width('100%')
 
           Column({ space: 7 }) {
             Text('今晚观测').fontSize(12).fontWeight(FontWeight.Bold)
               .fontColor($r('app.color.sky_text_primary')).width('100%')
-            this.InfoLine('升起 / 中天 / 落下', `${this.planningEventText('rise')} / ` +
-              `${this.planningEventText('transit')} / ${this.planningEventText('set')}`)
-            this.InfoLine('最佳窗口', this.planningPeekWindowText())
-            this.InfoLine('天气', this.weatherSourceShortText())
+            this.TargetInfoLine(6)
+            this.TargetInfoLine(7)
+            this.TargetInfoLine(8)
           }
           .width('100%').padding(12).backgroundColor($r('app.color.sky_background'))
           .borderRadius($r('app.float.corner_card'))
@@ -1386,20 +1410,81 @@ struct Index {
     })
   }
 
+  /**
+   * @Builder 的普通字符串参数在目标切换后可能保留首次求值结果。
+   * 这里只传固定类型编号，并在 Builder 内直接读取 @State 依赖，确保名称、星等和坐标原子更新。
+   */
   @Builder
-  private TargetMetric(label: string, value: string) {
+  private TargetMetric(kind: number) {
     Column({ space: 3 }) {
-      Text(label).fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
-      Text(value).fontSize(14).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary'))
+      if (kind === 0) {
+        Text('星等').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+        Text(this.magnitudeText()).fontSize(14).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.sky_text_primary'))
+      } else if (kind === 1) {
+        Text('高度').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+        Text(this.targetAltitudeText()).fontSize(14).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.sky_text_primary'))
+      } else {
+        Text('方位').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+        Text(this.targetAzimuthText()).fontSize(14).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.sky_text_primary'))
+      }
     }.layoutWeight(1)
   }
 
   @Builder
-  private InfoLine(label: string, value: string) {
+  private TargetInfoLine(kind: number) {
     Row() {
-      Text(label).fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+      if (kind === 0) {
+        Text('目标类型').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+      } else if (kind === 1) {
+        Text('赤经 / 赤纬').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+      } else if (kind === 2) {
+        Text('角尺寸').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+      } else if (kind === 3) {
+        Text('实时外观').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+      } else if (kind === 4) {
+        Text('当前距离').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+      } else if (kind === 5) {
+        Text('18mm 适配').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+      } else if (kind === 6) {
+        Text('升起 / 中天 / 落下').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+      } else if (kind === 7) {
+        Text('最佳窗口').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+      } else {
+        Text('天气').fontSize(12).fontColor($r('app.color.sky_text_tertiary'))
+      }
       Blank()
-      Text(value).fontSize(12).fontColor($r('app.color.sky_text_secondary')).textAlign(TextAlign.End)
+      if (kind === 0) {
+        Text(this.selectedTypeText()).fontSize(12).fontColor($r('app.color.sky_text_secondary'))
+          .textAlign(TextAlign.End)
+      } else if (kind === 1) {
+        Text(this.coordinateText()).fontSize(12).fontColor($r('app.color.sky_text_secondary'))
+          .textAlign(TextAlign.End)
+      } else if (kind === 2) {
+        Text(this.angularSizeText()).fontSize(12).fontColor($r('app.color.sky_text_secondary'))
+          .textAlign(TextAlign.End)
+      } else if (kind === 3) {
+        Text(this.solarSystemAppearanceText()).fontSize(12).fontColor($r('app.color.sky_text_secondary'))
+          .textAlign(TextAlign.End)
+      } else if (kind === 4) {
+        Text(this.solarSystemDistanceText()).fontSize(12).fontColor($r('app.color.sky_text_secondary'))
+          .textAlign(TextAlign.End)
+      } else if (kind === 5) {
+        Text(this.selectedTarget().recommendedFor18mm ? '推荐广角拍摄' : '适合观测或环境构图')
+          .fontSize(12).fontColor($r('app.color.sky_text_secondary')).textAlign(TextAlign.End)
+      } else if (kind === 6) {
+        Text(`${this.planningEventText('rise')} / ${this.planningEventText('transit')} / ` +
+          `${this.planningEventText('set')}`)
+          .fontSize(12).fontColor($r('app.color.sky_text_secondary')).textAlign(TextAlign.End)
+      } else if (kind === 7) {
+        Text(this.planningPeekWindowText()).fontSize(12).fontColor($r('app.color.sky_text_secondary'))
+          .textAlign(TextAlign.End)
+      } else {
+        Text(this.weatherSourceShortText()).fontSize(12).fontColor($r('app.color.sky_text_secondary'))
+          .textAlign(TextAlign.End)
+      }
     }.width('100%')
   }
 
@@ -2596,6 +2681,7 @@ struct Index {
       this.catalogStatus = `${metadata.loadedCount.toLocaleString()} 星 · 离线`;
       // 星表按星等排序，预先缓存天穹所需上限，姿态刷新时不再复制全部 8921 条记录。
       this.domeCatalogStars = this.visibleStarCatalog.filterByMagnitude(5.8, 860);
+      this.ensureNativeSkyCatalogUploaded();
       this.updateNormalScene();
       this.updateProjectedTargets(true);
     } catch (error) {
@@ -2625,10 +2711,29 @@ struct Index {
     try {
       const metadata: NormalSkyCatalogMetadata = await this.normalSkyCatalog.load(context);
       this.normalCatalogStatus = `${metadata.constellationCount} 星座 · 离线`;
+      this.ensureNativeSkyCatalogUploaded();
       this.updateNormalScene();
     } catch (error) {
       this.normalCatalogStatus = '离线星座线加载失败';
       this.operationMessage = `星座线加载失败：${error}`;
+    }
+  }
+
+  private ensureNativeSkyCatalogUploaded(): void {
+    try {
+      const stats = NativeSkyCatalogAssetService.ensureUploaded(
+        NATIVE_SKY_COMPONENT_ID, this.visibleStarCatalog, this.normalSkyCatalog);
+      if (stats !== undefined) {
+        this.nativeSkyCatalogSubmitted = true;
+        // 目录可能在页面回调挂载前已完成上传，因此在提交后主动对账一次原生状态。
+        const status = NativeSkyRenderBridge.getRendererStatus(NATIVE_SKY_COMPONENT_ID);
+        this.nativeSkyStaticCatalogReady = status.staticCatalogReady;
+      }
+    } catch (error) {
+      // GPU 目录失败只影响摄影增强；Canvas 导航星图继续保留完整离线目录。
+      this.nativeSkyCatalogSubmitted = false;
+      this.nativeSkyStaticCatalogReady = false;
+      this.operationMessage = `GPU 天球目录准备失败，已保留导航星图：${error}`;
     }
   }
 
@@ -2643,6 +2748,7 @@ struct Index {
     this.normalViewState = NormalSkyViewStateService.normalizeState(viewState);
     this.normalViewport = NormalSkyViewStateService.snapshot(this.normalViewState);
     this.normalViewportGeneration++;
+    this.submitNativeSkyFrame();
   }
 
   private normalObserver(timestampMs: number): ObserverState | undefined {
@@ -2659,13 +2765,17 @@ struct Index {
 
   private updateNormalScene(): void {
     this.clearScheduledNormalSceneUpdate();
-    this.syncNormalBackdropViewport();
     this.rebuildNormalScene();
+    this.submitNativeSkyFrame();
   }
 
   private scheduleNormalSceneUpdate(interactive: boolean = false): void {
     if (interactive) {
       this.markNormalSceneInteractive();
+      if (this.hasVisibleNativeSkyStaticCatalog()) {
+        // GPU 已拥有全天恒星和星座线；交互中只提交四元数，停手后再重建一次标签和命中目录。
+        return;
+      }
       /*
        * 目录层恢复已通过真机验证的球面重投影链路。上一版把旧视口整体做仿射变换，
        * 长距离拖动后没有新星可补入，宽视场和天极附近还会产生旋转、缩放锚点漂移。
@@ -2679,7 +2789,6 @@ struct Index {
     if (this.normalSceneUpdateTimer >= 0) return;
     this.normalSceneUpdateTimer = setTimeout(() => {
       this.normalSceneUpdateTimer = -1;
-      this.syncNormalBackdropViewport();
       this.rebuildNormalScene();
     }, 16);
   }
@@ -2699,14 +2808,14 @@ struct Index {
     }
     this.normalSceneFramePending = false;
     this.lastNormalSceneFrameTimeNs = frameTimeInNano;
-    // 目录和可选旧摄影层读取同一份视口；正式默认导航模式只执行目录球面投影。
-    this.syncNormalBackdropViewport();
     this.rebuildNormalScene();
   }
 
   private markNormalSceneInteractive(): void {
     if (!this.normalSceneInteractive) {
       this.normalSceneInteractive = true;
+      // 首个移动事件就切换到 GPU 动态图层，不能等第二帧四元数提交才让行星重新出现。
+      this.submitNativeSkyFrame();
     }
     if (this.normalSceneSettleTimer >= 0) {
       clearTimeout(this.normalSceneSettleTimer);
@@ -2750,18 +2859,6 @@ struct Index {
     }
   }
 
-  private syncNormalBackdropViewport(force: boolean = false): void {
-    if (!force &&
-      this.lastBackdropViewportGeneration === this.normalViewportGeneration &&
-      this.lastBackdropInteractive === this.normalSceneInteractive) {
-      return;
-    }
-    this.skySurveyBackdropController.update(
-      this.normalViewport, this.normalSceneInteractive);
-    this.lastBackdropViewportGeneration = this.normalViewportGeneration;
-    this.lastBackdropInteractive = this.normalSceneInteractive;
-  }
-
   private rebuildNormalScene(): void {
     const timestampMs: number = this.normalTimeState.timestampMs;
     this.normalScene = this.normalSkySceneService.build({
@@ -2776,6 +2873,30 @@ struct Index {
       showDirectionMarkers: NormalSkyLayoutService.showDirectionMarkers(
         this.useSkyBottomSheet(), this.skyOverlayPanel)
     });
+    this.ensureNativeSkyDynamicObjectsUploaded(timestampMs);
+    this.ensureNativeSkyDeepSkyObjectsUploaded();
+  }
+
+  private ensureNativeSkyDynamicObjectsUploaded(timestampMs: number): void {
+    if (this.normalBackdropMode !== SkyBackdropMode.VISIBLE_PHOTOGRAPHY) return;
+    try {
+      NativeSkyDynamicObjectService.ensureSubmitted(
+        NATIVE_SKY_COMPONENT_ID, timestampMs, this.selectedTargetId);
+    } catch (error) {
+      // 动态点精灵只负责交互连续性；失败时停手后的 Canvas 精细图符仍然完整可用。
+      this.operationMessage = `GPU 太阳系图层准备失败，已保留普通图符：${error}`;
+    }
+  }
+
+  private ensureNativeSkyDeepSkyObjectsUploaded(): void {
+    if (this.normalBackdropMode !== SkyBackdropMode.VISIBLE_PHOTOGRAPHY) return;
+    try {
+      NativeSkyDeepSkyObjectService.ensureSubmitted(
+        NATIVE_SKY_COMPONENT_ID, this.selectedTargetId);
+    } catch (error) {
+      // 深空点精灵仅补足交互连续性；停手后的 Canvas 精细图符和命中仍可独立工作。
+      this.operationMessage = `GPU 深空图层准备失败，已保留普通图符：${error}`;
+    }
   }
 
   private isPhotographyBackdropActive(): boolean {
@@ -2783,13 +2904,51 @@ struct Index {
       this.normalBackdropMode === SkyBackdropMode.VISIBLE_PHOTOGRAPHY;
   }
 
-  /**
-   * 只有 Drawing Canvas 已经成功提交全天网格时，才隐藏导航背景和重复 HYG 星点。
-   * 首次解码期间继续显示完整导航星图，避免摄影层尚未就绪时出现黑屏。
-   */
+  /** 首帧成功且视场足够宽时才露出 GPU 银河；深视场继续使用清晰的目录导航星图。 */
   private hasVisibleSkySurveyBackdrop(): boolean {
     return this.isPhotographyBackdropActive() &&
-      this.skySurveyBackdropStatus === SkySurveyBackdropStatus.READY;
+      this.skySurveyBackdropStatus === SkySurveyBackdropStatus.READY &&
+      SkySurveyBackdropService.opacityForFieldOfView(
+        this.normalViewport.fieldOfViewDegrees) > 0.0;
+  }
+
+  private hasVisibleNativeSkyStaticCatalog(): boolean {
+    return this.hasVisibleSkySurveyBackdrop() && this.nativeSkyStaticCatalogReady;
+  }
+
+  private nativeSkyLayerMask(): number {
+    let mask: number = NATIVE_SKY_LAYER_STARS;
+    if (this.normalLayers.constellationLines) {
+      mask |= NATIVE_SKY_LAYER_CONSTELLATION_LINES;
+    }
+    if (this.normalLayers.solarSystem && this.normalSceneInteractive &&
+      this.hasVisibleNativeSkyStaticCatalog()) {
+      mask |= NATIVE_SKY_LAYER_SOLAR_SYSTEM;
+    }
+    if (this.normalLayers.deepSky && this.normalSceneInteractive &&
+      this.hasVisibleNativeSkyStaticCatalog()) {
+      mask |= NATIVE_SKY_LAYER_DEEP_SKY;
+    }
+    return mask;
+  }
+
+  /**
+   * 直接跨 NAPI 提交当前四元数，避免为了更新 GPU 的 10 个数字而让整个 Index 响应。
+   * 原生侧只保留最新快照；即使 120 Hz 触摸产生更快事件，也不会形成待绘队列。
+   */
+  private submitNativeSkyFrame(): void {
+    if (!this.isPhotographyBackdropActive()) return;
+    this.nativeSkyFrameBuffer[0] = this.normalViewportGeneration;
+    this.nativeSkyFrameBuffer[1] = this.normalViewState.viewQuaternion.x;
+    this.nativeSkyFrameBuffer[2] = this.normalViewState.viewQuaternion.y;
+    this.nativeSkyFrameBuffer[3] = this.normalViewState.viewQuaternion.z;
+    this.nativeSkyFrameBuffer[4] = this.normalViewState.viewQuaternion.w;
+    this.nativeSkyFrameBuffer[5] = this.normalViewState.fieldOfViewDegrees;
+    this.nativeSkyFrameBuffer[6] = this.skyViewportWidth;
+    this.nativeSkyFrameBuffer[7] = this.skyViewportHeight;
+    this.nativeSkyFrameBuffer[8] = this.normalTimeState.timestampMs;
+    this.nativeSkyFrameBuffer[9] = this.nativeSkyLayerMask();
+    NativeSkyRenderBridge.submitFrame(NATIVE_SKY_COMPONENT_ID, this.nativeSkyFrameBuffer);
   }
 
   private applySkySurveyBackdropStatus(status: SkySurveyBackdropStatus, message: string): void {
@@ -2815,10 +2974,12 @@ struct Index {
     }
     if (phase === SkyGpuRendererPhase.FAILED || phase === SkyGpuRendererPhase.FALLBACK ||
       phase === SkyGpuRendererPhase.CONTEXT_LOST) {
+      this.nativeSkyStaticCatalogReady = false;
       this.applySkySurveyBackdropStatus(SkySurveyBackdropStatus.FAILED, message);
       return;
     }
     if (phase === SkyGpuRendererPhase.PAUSED) {
+      this.nativeSkyStaticCatalogReady = false;
       this.applySkySurveyBackdropStatus(SkySurveyBackdropStatus.DISABLED, message);
     }
   }
@@ -2886,6 +3047,7 @@ struct Index {
     if (layer === 6) next.solarSystem = enabled;
     if (layer === 7) next.directionGuides = enabled;
     this.normalLayers = next;
+    this.submitNativeSkyFrame();
     this.updateNormalScene();
   }
 

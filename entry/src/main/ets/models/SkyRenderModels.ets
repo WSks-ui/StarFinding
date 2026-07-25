@@ -36,6 +36,15 @@ export interface SkyNativeRendererStatus {
   glRenderer: string;
   maxTextureSize: number;
   renderedFrames: number;
+  textureWidth: number;
+  textureHeight: number;
+  textureMemoryBytes: number;
+  staticCatalogReady: boolean;
+  starCount: number;
+  lineVertexCount: number;
+  dynamicObjectCount: number;
+  deepSkyObjectCount: number;
+  bufferMemoryBytes: number;
 }
 
 export interface SkyRenderSnapshot {
