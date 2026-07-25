@@ -366,6 +366,8 @@ void SkyRendererEngine::RenderLoop()
         shader.Bind(frame, width, height, texture.Ready());
         glDrawArrays(GL_TRIANGLES, 0, 3);
         catalogs.Draw(frame, width, height);
+        // 地平线最后叠加，确保交互时 GPU 银河、星点、星座线和动态目标不会各自失步。
+        shader.DrawHorizonOverlay(frame, width, height);
         if (!egl.SwapBuffers(error)) {
             const SkyRendererStatus status = GetStatus();
             UpdatePhase(status.renderedFrames == 0 ? SkyRendererPhase::Failed : SkyRendererPhase::ContextLost,

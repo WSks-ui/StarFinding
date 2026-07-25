@@ -1,5 +1,6 @@
 #include "sky_shader_program.h"
 
+#include <cmath>
 #include <vector>
 
 namespace starfinding {
@@ -33,6 +34,9 @@ uniform vec4 uViewQuaternion;
 uniform float uFieldOfViewDegrees;
 uniform int uTextureReady;
 uniform sampler2D uSkyTexture;
+uniform int uHorizonOverlay;
+uniform int uHorizonEnabled;
+uniform vec3 uObserverZenithIcrs;
 
 const float PI = 3.14159265358979323846;
 
@@ -50,21 +54,41 @@ void main()
     vec3 zenith = vec3(0.004, 0.012, 0.023);
     vec3 navigationColor = mix(horizon, zenith, clamp(vUv.y, 0.0, 1.0)) *
         (0.68 + 0.32 * vignette);
-    if (uTextureReady == 1) {
-        float halfFieldRadians = radians(clamp(uFieldOfViewDegrees, 8.0, 160.0)) * 0.5;
-        float planeHalfWidth = 2.0 * tan(halfFieldRadians * 0.5);
-        float pixelScale = uViewport.x / max(0.000001, 2.0 * planeHalfWidth);
-        float planeEast = -(gl_FragCoord.x - uViewport.x * 0.5) / pixelScale;
-        // gl_FragCoord 的原点在左下；正值恰好对应普通星图屏幕向上的 local north。
-        float planeNorth = (gl_FragCoord.y - uViewport.y * 0.5) / pixelScale;
-        float radiusSquared = planeEast * planeEast + planeNorth * planeNorth;
-        float denominator = 1.0 + radiusSquared * 0.25;
-        vec3 localDirection = normalize(vec3(
-            (1.0 - radiusSquared * 0.25) / denominator,
-            planeEast / denominator,
-            planeNorth / denominator));
-        vec3 equatorial = normalize(rotateByQuaternion(localDirection, normalize(uViewQuaternion)));
+    float halfFieldRadians = radians(clamp(uFieldOfViewDegrees, 8.0, 160.0)) * 0.5;
+    float planeHalfWidth = 2.0 * tan(halfFieldRadians * 0.5);
+    float pixelScale = uViewport.x / max(0.000001, 2.0 * planeHalfWidth);
+    float planeEast = -(gl_FragCoord.x - uViewport.x * 0.5) / pixelScale;
+    // gl_FragCoord 的原点在左下；正值恰好对应普通星图屏幕向上的 local north。
+    float planeNorth = (gl_FragCoord.y - uViewport.y * 0.5) / pixelScale;
+    float radiusSquared = planeEast * planeEast + planeNorth * planeNorth;
+    float denominator = 1.0 + radiusSquared * 0.25;
+    vec3 localDirection = normalize(vec3(
+        (1.0 - radiusSquared * 0.25) / denominator,
+        planeEast / denominator,
+        planeNorth / denominator));
+    vec3 equatorial = normalize(rotateByQuaternion(localDirection, normalize(uViewQuaternion)));
 
+    /*
+     * 地平线必须在目录之后作最终叠加：若仅在银河底图 pass 中压暗，随后绘制的星点和
+     * 深空图符会重新变亮，交互时就会像“地平线把星点裁漏了”。高度的正负可由天体
+     * 方向与本地天顶 ICRS 方向的点积直接判定，完全不依赖二维屏幕近似。
+     */
+    if (uHorizonOverlay == 1) {
+        if (uHorizonEnabled == 0) {
+            discard;
+        }
+        float altitudeSine = dot(equatorial, normalize(uObserverZenithIcrs));
+        // 约 1.1° 的柔和过渡抗锯齿；地平以下保持半透明，仍保留环境与目标上下文。
+        float belowHorizon = 1.0 - smoothstep(-0.0192, 0.0192, altitudeSine);
+        // 约 0.8° 宽的青绿色地平线，拖动时仍能辨认天空与地面的分界。
+        float horizonLine = 1.0 - smoothstep(0.0, 0.0140, abs(altitudeSine));
+        float alpha = max(belowHorizon * 0.68, horizonLine * 0.82);
+        vec3 darkGround = vec3(0.002, 0.010, 0.016);
+        vec3 horizonColor = vec3(0.235, 0.690, 0.640);
+        outColor = vec4(mix(darkGround, horizonColor, horizonLine * 0.72), alpha);
+        return;
+    }
+    if (uTextureReady == 1) {
         // IAU J2000 Equatorial -> Galactic，必须与 ArkTS SkySurveyBackdropMath 完全一致。
         vec3 galactic = normalize(vec3(
             -0.0548755604 * equatorial.x - 0.8734370902 * equatorial.y - 0.4838350155 * equatorial.z,
@@ -109,6 +133,37 @@ GLuint CompileShader(GLenum type, const char* source, std::string& error)
     return 0;
 }
 
+bool HorizonEnabled(const SkyFrameSnapshot& frame)
+{
+    return (frame.layerMask & SKY_LAYER_HORIZON) != 0U && frame.observerAvailable &&
+        std::isfinite(frame.timestampMs) && std::isfinite(frame.observerLatitudeDegrees) &&
+        std::isfinite(frame.observerLongitudeDegrees) &&
+        std::abs(frame.observerLatitudeDegrees) <= 90.0;
+}
+
+/**
+ * 使用与 ArkTS AstronomyService.greenwichSiderealDegrees 相同的 GMST 多项式得到本地
+ * 天顶 ICRS 方向。必须在 C++ double 精度中计算：把 Unix 毫秒时间戳传入 GLSL float
+ * 会丢失分钟级精度，从而使地平线在静止与拖动之间出现可见跳位。
+ */
+void ObserverZenithIcrs(const SkyFrameSnapshot& frame, GLfloat& x, GLfloat& y, GLfloat& z)
+{
+    constexpr double kDegreesToRadians = 3.14159265358979323846 / 180.0;
+    const double julianDay = frame.timestampMs / 86400000.0 + 2440587.5;
+    const double centuries = (julianDay - 2451545.0) / 36525.0;
+    double siderealDegrees = 280.46061837 + 360.98564736629 * (julianDay - 2451545.0) +
+        0.000387933 * centuries * centuries - centuries * centuries * centuries / 38710000.0 +
+        frame.observerLongitudeDegrees;
+    siderealDegrees = std::fmod(siderealDegrees, 360.0);
+    if (siderealDegrees < 0.0) siderealDegrees += 360.0;
+    const double rightAscension = siderealDegrees * kDegreesToRadians;
+    const double declination = frame.observerLatitudeDegrees * kDegreesToRadians;
+    const double cosineDeclination = std::cos(declination);
+    x = static_cast<GLfloat>(cosineDeclination * std::cos(rightAscension));
+    y = static_cast<GLfloat>(cosineDeclination * std::sin(rightAscension));
+    z = static_cast<GLfloat>(std::sin(declination));
+}
+
 } // namespace
 
 SkyShaderProgram::~SkyShaderProgram()
@@ -143,6 +198,9 @@ bool SkyShaderProgram::Create(std::string& error)
         fieldOfViewLocation_ = glGetUniformLocation(program_, "uFieldOfViewDegrees");
         textureReadyLocation_ = glGetUniformLocation(program_, "uTextureReady");
         textureLocation_ = glGetUniformLocation(program_, "uSkyTexture");
+        horizonOverlayLocation_ = glGetUniformLocation(program_, "uHorizonOverlay");
+        horizonEnabledLocation_ = glGetUniformLocation(program_, "uHorizonEnabled");
+        observerZenithLocation_ = glGetUniformLocation(program_, "uObserverZenithIcrs");
         return true;
     }
     GLint logLength = 0;
@@ -165,6 +223,40 @@ void SkyShaderProgram::Bind(const SkyFrameSnapshot& frame, uint64_t surfaceWidth
     glUniform1f(fieldOfViewLocation_, static_cast<GLfloat>(frame.fieldOfViewDegrees));
     glUniform1i(textureReadyLocation_, textureReady ? 1 : 0);
     glUniform1i(textureLocation_, 0);
+    glUniform1i(horizonOverlayLocation_, 0);
+    glUniform1i(horizonEnabledLocation_, HorizonEnabled(frame) ? 1 : 0);
+    GLfloat zenithX = 1.0F;
+    GLfloat zenithY = 0.0F;
+    GLfloat zenithZ = 0.0F;
+    if (HorizonEnabled(frame)) {
+        ObserverZenithIcrs(frame, zenithX, zenithY, zenithZ);
+    }
+    glUniform3f(observerZenithLocation_, zenithX, zenithY, zenithZ);
+}
+
+void SkyShaderProgram::DrawHorizonOverlay(const SkyFrameSnapshot& frame, uint64_t surfaceWidth,
+    uint64_t surfaceHeight) const
+{
+    if (!HorizonEnabled(frame)) return;
+    glUseProgram(program_);
+    glUniform2f(viewportLocation_, static_cast<GLfloat>(surfaceWidth), static_cast<GLfloat>(surfaceHeight));
+    glUniform4f(quaternionLocation_, static_cast<GLfloat>(frame.quaternionX),
+        static_cast<GLfloat>(frame.quaternionY), static_cast<GLfloat>(frame.quaternionZ),
+        static_cast<GLfloat>(frame.quaternionW));
+    glUniform1f(fieldOfViewLocation_, static_cast<GLfloat>(frame.fieldOfViewDegrees));
+    glUniform1i(textureReadyLocation_, 0);
+    glUniform1i(textureLocation_, 0);
+    glUniform1i(horizonOverlayLocation_, 1);
+    glUniform1i(horizonEnabledLocation_, 1);
+    GLfloat zenithX = 1.0F;
+    GLfloat zenithY = 0.0F;
+    GLfloat zenithZ = 0.0F;
+    ObserverZenithIcrs(frame, zenithX, zenithY, zenithZ);
+    glUniform3f(observerZenithLocation_, zenithX, zenithY, zenithZ);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDisable(GL_BLEND);
 }
 
 void SkyShaderProgram::Destroy()
@@ -178,6 +270,9 @@ void SkyShaderProgram::Destroy()
     fieldOfViewLocation_ = -1;
     textureReadyLocation_ = -1;
     textureLocation_ = -1;
+    horizonOverlayLocation_ = -1;
+    horizonEnabledLocation_ = -1;
+    observerZenithLocation_ = -1;
 }
 
 } // namespace starfinding

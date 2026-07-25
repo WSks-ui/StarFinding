@@ -1,9 +1,9 @@
 import { common } from '@kit.AbilityKit';
 import { SkyGpuRendererPhase, SkyNativeRendererStatus } from '../models/SkyRenderModels';
+import { NATIVE_SKY_COMPONENT_ID } from '../services/NativeSkyRenderCoordinator';
 import { NativeSkyRenderBridge } from '../services/NativeSkyRenderBridge';
 import { NativeSkyTextureAssetService } from '../services/NativeSkyTextureAssetService';
 
-export const NATIVE_SKY_COMPONENT_ID: string = 'starfinding-native-sky';
 const NATIVE_STATUS_POLL_INTERVAL_MS: number = 80;
 
 /**
@@ -22,6 +22,9 @@ export struct NativeSkyMapView {
   @Prop fieldOfViewDegrees: number = 100.0;
   @Prop timestampMs: number = 0.0;
   @Prop @Watch('onFrameInputChanged') layerMask: number = 3;
+  @Prop @Watch('onFrameInputChanged') observerLatitudeDegrees: number = 0.0;
+  @Prop @Watch('onFrameInputChanged') observerLongitudeDegrees: number = 0.0;
+  @Prop @Watch('onFrameInputChanged') observerAvailable: boolean = false;
   onPhaseChange: (phase: SkyGpuRendererPhase, message: string) => void =
     (_phase: SkyGpuRendererPhase, _message: string): void => {};
   onCatalogReadyChange: (ready: boolean) => void = (_ready: boolean): void => {};
@@ -30,8 +33,8 @@ export struct NativeSkyMapView {
   private lastPublishedCatalogReady: boolean = false;
   private surfaceReady: boolean = false;
   private assetLoadGeneration: number = 0;
-  /** 固定复用 10 个数字，拖动期间不为每一帧重新分配 ArrayBuffer。 */
-  private frameBuffer: Float64Array = new Float64Array(10);
+  /** 固定复用 13 个数字，包含地点可用性；拖动期间不为每一帧重新分配 ArrayBuffer。 */
+  private frameBuffer: Float64Array = new Float64Array(13);
 
   aboutToAppear(): void {
     this.onPhaseChange(SkyGpuRendererPhase.SURFACE_WAITING, '正在创建 GPU 天球表面');
@@ -88,6 +91,9 @@ export struct NativeSkyMapView {
     this.frameBuffer[7] = this.heightPixels;
     this.frameBuffer[8] = this.timestampMs;
     this.frameBuffer[9] = this.layerMask;
+    this.frameBuffer[10] = this.observerLatitudeDegrees;
+    this.frameBuffer[11] = this.observerLongitudeDegrees;
+    this.frameBuffer[12] = this.observerAvailable ? 1.0 : 0.0;
     NativeSkyRenderBridge.submitFrame(NATIVE_SKY_COMPONENT_ID, this.frameBuffer);
   }
 

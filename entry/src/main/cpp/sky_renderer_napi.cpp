@@ -188,6 +188,12 @@ napi_value SubmitFrame(napi_env env, napi_callback_info info)
             frame.timestampMs = values[8];
             frame.layerMask = elementCount >= 10 ? static_cast<uint32_t>(std::max(0.0, values[9])) :
                 starfinding::SKY_LAYER_CONSTELLATION_LINES | starfinding::SKY_LAYER_STARS;
+            // 13 项布局：地点数值与可用性必须同时携带，避免把无地点误判成赤道/本初子午线。
+            if (elementCount >= 13) {
+                frame.observerLatitudeDegrees = values[10];
+                frame.observerLongitudeDegrees = values[11];
+                frame.observerAvailable = values[12] > 0.5;
+            }
 
             std::shared_ptr<starfinding::SkyRendererEngine> engine;
             {
