@@ -29,6 +29,8 @@ import observationShareServiceTest from './ObservationShareService.test';
 import liveObservationServiceTest from './LiveObservationService.test';
 import skySurveyBackdropMathTest from './SkySurveyBackdropMath.test';
 import skySurveyMeshProjectionServiceTest from './SkySurveyMeshProjectionService.test';
+import nativeSkyDynamicObjectCatalogTest from './NativeSkyDynamicObjectCatalog.test';
+import nativeSkyDeepSkyObjectCatalogTest from './NativeSkyDeepSkyObjectCatalog.test';
 
 export default function testsuite() {
   starFindingCoreTest();
@@ -62,4 +64,6 @@ export default function testsuite() {
   liveObservationServiceTest();
   skySurveyBackdropMathTest();
   skySurveyMeshProjectionServiceTest();
+  nativeSkyDynamicObjectCatalogTest();
+  nativeSkyDeepSkyObjectCatalogTest();
 }
