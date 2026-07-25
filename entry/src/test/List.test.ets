@@ -31,6 +31,12 @@ import skySurveyBackdropMathTest from './SkySurveyBackdropMath.test';
 import skySurveyMeshProjectionServiceTest from './SkySurveyMeshProjectionService.test';
 import nativeSkyDynamicObjectCatalogTest from './NativeSkyDynamicObjectCatalog.test';
 import nativeSkyDeepSkyObjectCatalogTest from './NativeSkyDeepSkyObjectCatalog.test';
+import skyHorizonMaskMathTest from './SkyHorizonMaskMath.test';
+import normalSkyInteractionControllerTest from './NormalSkyInteractionController.test';
+import nativeSkyRenderCoordinatorTest from './NativeSkyRenderCoordinator.test';
+import planningCoordinatorTest from './PlanningCoordinator.test';
+import deviceConnectionCoordinatorTest from './DeviceConnectionCoordinator.test';
+import taskSessionCoordinatorTest from './TaskSessionCoordinator.test';
 
 export default function testsuite() {
   starFindingCoreTest();
@@ -66,4 +72,10 @@ export default function testsuite() {
   skySurveyMeshProjectionServiceTest();
   nativeSkyDynamicObjectCatalogTest();
   nativeSkyDeepSkyObjectCatalogTest();
+  skyHorizonMaskMathTest();
+  normalSkyInteractionControllerTest();
+  nativeSkyRenderCoordinatorTest();
+  planningCoordinatorTest();
+  deviceConnectionCoordinatorTest();
+  taskSessionCoordinatorTest();
 }

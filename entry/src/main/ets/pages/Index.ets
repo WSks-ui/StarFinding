@@ -5,8 +5,7 @@ import { DeviceCameraPreview } from '../components/DeviceCameraPreview';
 import { DeviceWorkspace } from '../components/DeviceWorkspace';
 import lazy { HuaweiArCameraView } from '../components/HuaweiArCameraView';
 import { NormalSkyControls } from '../components/NormalSkyControls';
-import { NormalSkyMap } from '../components/NormalSkyMap';
-import { NativeSkyMapView, NATIVE_SKY_COMPONENT_ID } from '../components/NativeSkyMapView';
+import { NormalSkyWorkspace } from '../components/NormalSkyWorkspace';
 import { NormalSkyOrientationOverlay } from '../components/NormalSkyOrientationOverlay';
 import { NormalSkyTimeControls } from '../components/NormalSkyTimeControls';
 import { PlanningDrawer } from '../components/PlanningDrawer';
@@ -18,37 +17,25 @@ import { WorkspaceTransitionHost } from '../components/WorkspaceTransitionHost';
 import { CelestialCatalog } from '../data';
 import {
   ArCalibration,
-  CameraCapabilities,
   CameraPreflightResult,
-  CameraState,
   CatalogPrecision,
   CelestialObject,
   CelestialType,
   ConnectionState,
   CaptureMode,
   CapturePlan,
-  CaptureProduct,
   DevicePose,
   DevicePairingPreview,
-  DevicePairingScanResult,
-  DevicePairingScanState,
-  DevicePairingValidationResult,
   DigitalTwinListener,
   DigitalTwinPhase,
   DigitalTwinSnapshot,
-  EnhancementTask,
   EquatorialCoordinate,
   GestureFrame,
-  GatewayHealth,
   HandGesture,
   HorizontalCoordinate,
   HarmonyFeatureSnapshot,
   ImageFormat,
   LiveObservationState,
-  GatewaySubtaskKind,
-  GatewayEndpointConfig,
-  MountState,
-  MountTargetCoordinate,
   NormalSkyScene,
   NormalSkyPlaybackSpeed,
   NormalSkyTimeMode,
@@ -56,10 +43,8 @@ import {
   NormalSkyViewState,
   NormalSkyViewport,
   ObservationNightPeriod,
-  ObservationNightSelection,
   ObservationShareResult,
   ObservationRunMode,
-  ObservationPlanningConstraints,
   ObservationPlanningResult,
   ObserverState,
   OutingRecommendation,
@@ -74,19 +59,11 @@ import {
   SkyMapOrientation,
   SkyMapSize,
   SolarSystemAppearance,
-  SessionKind,
-  SessionStatus,
   TaskSession,
-  TaskSessionStoreSnapshot,
   TaskTargetSnapshot,
-  TrackingMode,
   TaskStatus,
   VisibilityStatus,
-  WeatherDataStatus,
-  WeatherForecast,
-  WorkflowCheckpoint,
-  WorkflowStage,
-  WorkflowStepState
+  WeatherDataStatus
 } from '../models';
 import { DEFAULT_SKY_LAYERS } from '../models/NormalSkyModels';
 import { SkyGpuRendererPhase } from '../models/SkyRenderModels';
@@ -103,22 +80,12 @@ import type {
 import { HuaweiArViewPhase } from '../models/HuaweiArModels';
 import {
   AstronomyService,
-  AIEnhancementClient,
   CameraHandFrameSource,
-  CaptureWorkflowCoordinator,
-  CaptureWorkflowCancelledError,
-  CaptureWorkflowProgress,
-  CaptureWorkflowReconciliation,
-  CaptureWorkflowResumeState,
-  CaptureWorkflowResult,
   DevicePoseService,
-  DeviceConnectionSettings,
-  DeviceConnectionSettingsStore,
-  DevicePairingScanner,
-  DevicePairingService,
+  DeviceConnectionCoordinator,
+  DeviceConnectionCoordinatorState,
   DigitalTwinReplayService,
   EphemerisService,
-  GatewayFile,
   GestureInterpreter,
   HarmonyFeatureCapabilityService,
   HandFrameSourceState,
@@ -129,7 +96,6 @@ import {
   HandLandmarkAnalyzerStatus,
   HandLandmarkAnalysisResult,
   MindSporeLiteHandLandmarkAnalyzer,
-  NormalSkyGestureController,
   NormalSkyGestureUpdate,
   NormalSkyLayoutService,
   NormalSkyCatalogMetadata,
@@ -138,30 +104,24 @@ import {
   NormalSkySceneService,
   NormalSkyTimeService,
   NormalSkyViewStateService,
-  ObserverLocationResult,
-  ObserverLocationSequence,
-  ObserverLocationSource,
-  ObserverLocationService,
-  OnStepLX200Client,
   ObservationExecutionPolicy,
   ObservationShareService,
   ObservationRunModePolicy,
-  ObservationPlanningService,
+  PlanningCoordinator,
+  PlanningCoordinatorState,
   PlanningPeriodService,
   PlanningSnapshotService,
-  RaspberryPiClient,
   LiveObservationService,
   SimulationEntryDecision,
   SimulationEntryState,
   SkyBackdropMode,
-  SkySurveyBackdropService,
   SkySurveyBackdropStatus,
-  TaskSessionStore,
+  TaskSessionCoordinator,
+  TaskSessionCoordinatorState,
   TaskSessionPresentationService,
   VisibleStar,
   VisibleStarCatalogMetadata,
   VisibleStarCatalogService,
-  WeatherForecastService,
   UnavailableHandLandmarkAnalyzer
 } from '../services';
 import { ArEngineCapabilityService } from '../services/ArEngineCapabilityService';
@@ -169,16 +129,13 @@ import { HuaweiArPoseAdapter } from '../services/HuaweiArPoseAdapter';
 import { SkyDomeProjectionService } from '../services/SkyDomeProjectionService';
 import { SkyDomeSceneService } from '../services/SkyDomeSceneService';
 import { MotionTokens } from '../utils/MotionTokens';
-import { NativeSkyCatalogAssetService } from '../services/NativeSkyCatalogAssetService';
-import { NativeSkyDynamicObjectService } from '../services/NativeSkyDynamicObjectService';
-import { NativeSkyDeepSkyObjectService } from '../services/NativeSkyDeepSkyObjectService';
-import { NativeSkyRenderBridge } from '../services/NativeSkyRenderBridge';
+import { NormalSkyInteractionController } from '../services/NormalSkyInteractionController';
+import { NativeSkyRenderCoordinator } from '../services/NativeSkyRenderCoordinator';
 
 /** 星图首屏只展示少量重点目标；详情、搜索和规划统一使用 CelestialCatalog 的规范 ID。 */
 const FEATURED_TARGET_IDS: string[] = [
   'star-vega', 'star-altair', 'star-deneb', 'messier-31', 'messier-8', 'solar-moon'
 ];
-const MAX_PLANNED_TARGETS: number = 8;
 
 /**
  * EntryAbility 在加载页面前写入共享上下文；只有该上下文存在时才创建真实离线模型。
@@ -191,11 +148,6 @@ function createHandLandmarkAnalyzer(): HandLandmarkAnalyzer {
     return new UnavailableHandLandmarkAnalyzer('应用上下文未就绪，无法加载离线手势模型');
   }
   return new MindSporeLiteHandLandmarkAnalyzer(context);
-}
-
-interface PreparedSessionTarget {
-  target: CelestialObject;
-  coordinate: EquatorialCoordinate;
 }
 
 function emptyNormalSkyScene(): NormalSkyScene {
@@ -231,11 +183,6 @@ function emptyNormalSkyScene(): NormalSkyScene {
  * 8.3 ms 触摸事件造成高低帧交替。
  */
 const NORMAL_SCENE_MIN_FRAME_INTERVAL_NS: number = 10000000.0;
-const NATIVE_SKY_LAYER_CONSTELLATION_LINES: number = 1;
-const NATIVE_SKY_LAYER_STARS: number = 2;
-const NATIVE_SKY_LAYER_SOLAR_SYSTEM: number = 4;
-const NATIVE_SKY_LAYER_DEEP_SKY: number = 8;
-
 /**
  * 普通星图交互更新跟随 ArkUI 下一显示帧执行，避免固定 16ms 定时器等待时间与场景构建耗时相加。
  * 回调实例由页面长期复用，不在高频手势事件中分配临时对象。
@@ -383,6 +330,7 @@ struct Index {
   @State private aiStatus: string = '未配置';
   @State private aiFileUrl: string = '';
   @State private aiModelVersion: string = '';
+  @State private aiConfiguredValue: boolean = false;
   @State private planningDayOffset: number = 0;
   @State private plannedTargetIds: string[] = [];
   @State private activePlanningTargetId: string = '';
@@ -402,33 +350,49 @@ struct Index {
   @State private skyOverlayPanel: number = 0;
   @State private skyChromeVisible: boolean = true;
   @State private planningLocationEditorOpen: boolean = false;
+  @State private planningPeriodState: ObservationNightPeriod = PlanningPeriodService.resolve(Date.now(), 0);
+  @State private planningPageStateValue: PlanningPageState = PlanningPageState.NEEDS_LOCATION;
+  @State private weatherDetailsValue: string = '';
+  @State private weatherSourceShortValue: string = '仅天文条件';
+  @State private weatherRequiresConfirmationValue: boolean = false;
 
   private selectedCustomTarget: CelestialObject | undefined = undefined;
-  private customPlanningTargets: CelestialObject[] = [];
   private calibration: ArCalibration | undefined = undefined;
-  private cameraCapabilities: CameraCapabilities | undefined = undefined;
-  private weatherForecast: WeatherForecast | undefined = undefined;
-  private planningGeneration: number = 0;
-  private weatherRequestGeneration: number = 0;
-  private mountPollTimer: number = -1;
-  private gatewayPollTimer: number = -1;
-  private taskPollTimer: number = -1;
-  private taskSessionStore: TaskSessionStore | undefined = undefined;
-  private deviceConnectionSettingsStore: DeviceConnectionSettingsStore | undefined = undefined;
-  // 输入框内容可能尚未保存；真正发起连接时只能读取这一份已应用配置，避免误把半输入的地址发到现场。
-  private deviceConnectionSettings: DeviceConnectionSettings = DeviceConnectionSettingsStore.defaults();
-  private deviceConnectionSettingsLoading: boolean = false;
-  private readonly devicePairingScanner: DevicePairingScanner = new DevicePairingScanner();
   private readonly digitalTwinReplayService: DigitalTwinReplayService = new DigitalTwinReplayService();
   private readonly digitalTwinListener: DigitalTwinListener = (snapshot: DigitalTwinSnapshot): void => {
     this.applyDigitalTwinSnapshot(snapshot);
   };
-  private readonly mountClient: OnStepLX200Client = new OnStepLX200Client();
-  private readonly gatewayClient: RaspberryPiClient = new RaspberryPiClient();
-  private readonly aiClient: AIEnhancementClient = new AIEnhancementClient();
-  private readonly weatherService: WeatherForecastService = new WeatherForecastService();
-  private readonly captureWorkflow: CaptureWorkflowCoordinator =
-    new CaptureWorkflowCoordinator(this.mountClient, this.gatewayClient);
+  private readonly deviceConnectionCoordinator: DeviceConnectionCoordinator =
+    new DeviceConnectionCoordinator(
+      (state: DeviceConnectionCoordinatorState): void => {
+        this.applyDeviceConnectionCoordinatorState(state);
+      },
+      (message: string): void => { this.operationMessage = message; },
+      (): ObservationRunMode => this.observationRunMode,
+      (): boolean => this.taskSessionCoordinator.hasActiveSession());
+  private readonly taskSessionCoordinator: TaskSessionCoordinator = new TaskSessionCoordinator(
+    this.deviceConnectionCoordinator,
+    (): CelestialObject => this.selectedTarget(),
+    (): HorizontalCoordinate | undefined => this.selectedHorizontal(),
+    (): ObserverState | undefined => this.observer,
+    (): ObservationRunMode => this.observationRunMode,
+    (): boolean => this.simulatedDeviceTimeBlocked(),
+    (state: TaskSessionCoordinatorState): void => { this.applyTaskSessionCoordinatorState(state); },
+    (message: string): void => { this.operationMessage = message; },
+    (): void => {
+      this.setCapturePanelVisible(false);
+      this.changeActiveSection(2);
+    });
+  private readonly planningCoordinator: PlanningCoordinator = new PlanningCoordinator(
+    (): CelestialObject => this.selectedTarget(),
+    (state: PlanningCoordinatorState): void => { this.applyPlanningCoordinatorState(state); },
+    (message: string): void => { this.operationMessage = message; },
+    (): void => {
+      // 地点变化会影响地平线、AR 投影和设备同步资格，统一由页面刷新显示层。
+      this.deviceConnectionCoordinator.markLocationUnsynced();
+      this.updateNormalScene();
+      this.updateProjectedTargets(true);
+    });
   private readonly poseService: DevicePoseService = new DevicePoseService();
   private readonly visibleStarCatalog: VisibleStarCatalogService = new VisibleStarCatalogService();
   private readonly normalSkyCatalog: NormalSkyCatalogService = new NormalSkyCatalogService();
@@ -436,7 +400,30 @@ struct Index {
     new NormalSkySceneService(this.visibleStarCatalog, this.normalSkyCatalog);
   private readonly skyDomeSceneService: SkyDomeSceneService = new SkyDomeSceneService();
   private readonly gestureInterpreter: GestureInterpreter = new GestureInterpreter();
-  private readonly normalSkyGestureController: NormalSkyGestureController = new NormalSkyGestureController();
+  private readonly normalSkyInteractionController: NormalSkyInteractionController =
+    new NormalSkyInteractionController(
+      this.normalViewState,
+      (viewState: NormalSkyViewState): void => { this.applyNormalViewState(viewState); },
+      (active: boolean): void => {
+        this.normalSceneInteractive = active;
+        if (active) this.submitNativeSkyFrame();
+      },
+      (): void => { this.scheduleNormalSceneUpdate(true); },
+      (): void => {
+        if (this.activeSection === 0 && this.skyMode === 1) this.updateNormalScene();
+      });
+  private readonly nativeSkyRenderCoordinator: NativeSkyRenderCoordinator =
+    new NativeSkyRenderCoordinator((status: SkySurveyBackdropStatus,
+      catalogSubmitted: boolean, staticCatalogReady: boolean, message: string): void => {
+      const previousStatus: SkySurveyBackdropStatus = this.skySurveyBackdropStatus;
+      this.skySurveyBackdropStatus = status;
+      this.nativeSkyCatalogSubmitted = catalogSubmitted;
+      this.nativeSkyStaticCatalogReady = staticCatalogReady;
+      if (status === SkySurveyBackdropStatus.FAILED &&
+        status !== previousStatus && message.length > 0) {
+        this.operationMessage = message;
+      }
+    });
   private readonly handAnalyzer: HandLandmarkAnalyzer = createHandLandmarkAnalyzer();
   private readonly handFrameSource: CameraHandFrameSource = new CameraHandFrameSource(
     this.handAnalyzer,
@@ -450,43 +437,34 @@ struct Index {
   private arEngineOrientation: Quaternion | undefined = undefined;
   private arEngineFrameTimestampNs: number = 0;
   // 系统定位与手动地点可能并发；代次变化后，旧定位结果不得覆盖用户刚确认的坐标。
-  private locationRequestGeneration: number = 0;
   // 每次开始拍摄分配一个代次；取消或急停递增代次，使所有 await 之后的旧流程立即失效。
-  private captureRunGeneration: number = 0;
+  private deviceOperationBusy: boolean = false;
+  private taskOperationBusy: boolean = false;
   private normalSceneTimer: number = -1;
   private normalTimeLastTickMs: number = 0;
   private normalSceneUpdateTimer: number = -1;
   private normalSceneFramePending: boolean = false;
   private lastNormalSceneFrameTimeNs: number = 0.0;
   private normalViewportGeneration: number = 0;
-  /** 与 NativeSkyMapView 共用固定布局，手势热路径直接提交，不触发 Index 整页响应。 */
-  private nativeSkyFrameBuffer: Float64Array = new Float64Array(10);
+  /** 与 NativeSkyMapView 共用固定布局；最后三项显式携带地点，手势热路径不触发 Index 整页响应。 */
   private readonly normalSceneFrameCallback: NormalSceneFrameCallback =
     new NormalSceneFrameCallback((frameTimeInNano: number): void => {
       this.flushNormalSceneFrame(frameTimeInNano);
     });
-  private normalSceneSettleTimer: number = -1;
   /**
    * 这是渲染可见状态，不只是手势控制器内部标记，必须使用 @State。
    * 否则手指按下后 NormalSkyMap 收不到变化，旧 Canvas 标签会盖在实时 GPU 天球上。
    */
   @State private normalSceneInteractive: boolean = false;
-  private normalPanActive: boolean = false;
-  private normalPinchActive: boolean = false;
-  private normalRotationActive: boolean = false;
-  private normalInertiaTimer: number = -1;
-  private normalFlyTimer: number = -1;
-  private lastPanOffsetX: number = 0.0;
-  private lastPanOffsetY: number = 0.0;
   private gestureModelGeneration: number = 0;
   private gestureSessionStartedAtMs: number = 0;
   private lastAcceptedGestureFrameAtMs: number = 0;
   private gestureSourceRunGeneration: number = 0;
-  private handTransformActive: boolean = false;
   private lastGestureMetricsAtMs: number = 0;
   private pageVisible: boolean = false;
   aboutToAppear(): void {
     this.pageVisible = true;
+    this.planningCoordinator.initialize();
     this.digitalTwinReplayService.subscribe(this.digitalTwinListener);
     this.initializeTaskSessions();
     this.initializeDeviceConnectionSettings();
@@ -656,10 +634,18 @@ struct Index {
         onToggleSimulationPlayback: (): void => { this.toggleDigitalTwinPlayback(); },
         onRestartSimulation: (): void => { this.restartDigitalTwinPlayback(); },
         onToggleConnectionSettings: (): void => { this.toggleConnectionSettings(); },
-        onMountHostChange: (value: string): void => { this.mountHostInput = value; },
-        onMountPortChange: (value: string): void => { this.mountPortInput = value; },
-        onGatewayHostChange: (value: string): void => { this.gatewayHostInput = value; },
-        onGatewayPortChange: (value: string): void => { this.gatewayPortInput = value; },
+        onMountHostChange: (value: string): void => {
+          this.deviceConnectionCoordinator.setMountHostInput(value);
+        },
+        onMountPortChange: (value: string): void => {
+          this.deviceConnectionCoordinator.setMountPortInput(value);
+        },
+        onGatewayHostChange: (value: string): void => {
+          this.deviceConnectionCoordinator.setGatewayHostInput(value);
+        },
+        onGatewayPortChange: (value: string): void => {
+          this.deviceConnectionCoordinator.setGatewayPortInput(value);
+        },
         onSaveConnectionSettings: (): void => { this.saveDeviceConnectionSettings(); },
         onRestoreConnectionDefaults: (): void => { this.restoreDeviceConnectionDefaults(); },
         onScanDeviceCode: (): void => { this.scanDevicePairingCode(); },
@@ -714,7 +700,7 @@ struct Index {
         aiEndpoint: this.aiEndpoint,
         aiToken: this.aiToken,
         aiStatus: this.aiStatus,
-        aiConfigured: this.aiClient.isConfigured(),
+        aiConfigured: this.aiConfiguredValue,
         stackFileUrl: this.stackFileUrl,
         aiFileUrl: this.aiFileUrl,
         aiModelVersion: this.aiModelVersion,
@@ -722,8 +708,8 @@ struct Index {
         plateSolveCount: this.plateSolveCount,
         correctionCount: this.correctionCount,
         completedFrames: this.completedFrames,
-        onEndpointChange: (value: string): void => { this.aiEndpoint = value; },
-        onTokenChange: (value: string): void => { this.aiToken = value; },
+        onEndpointChange: (value: string): void => { this.taskSessionCoordinator.setAiEndpoint(value); },
+        onTokenChange: (value: string): void => { this.taskSessionCoordinator.setAiToken(value); },
         onApplyConfiguration: (): void => { this.applyAiConfiguration(); }
       })
         .transition(MotionTokens.page(this.workspaceDirection))
@@ -946,7 +932,7 @@ struct Index {
         if (this.skyMode === 1) this.scheduleNormalSceneUpdate();
       },
       onNoticeDismiss: (): void => {
-        this.emergencyMessage = '';
+        this.taskSessionCoordinator.clearEmergencyMessage();
         this.operationMessage = '';
       },
       onModeChange: (mode: number): void => { this.selectSkyMode(mode); },
@@ -957,9 +943,7 @@ struct Index {
       onEmergencyStop: (): void => { this.triggerEmergencyStop(); },
       onOpenPlanningLocation: (): void => {
         this.revealSkyPanel(2);
-        this.getUIContext().animateTo(MotionTokens.standard(), () => {
-          this.planningLocationEditorOpen = true;
-        });
+        this.planningCoordinator.setLocationEditorOpen(true);
       }
     })
   }
@@ -996,49 +980,60 @@ struct Index {
         .height('100%')
         .transition(TransitionEffect.OPACITY.animation(MotionTokens.standard()))
       } else {
-        Stack() {
-          if (this.normalBackdropMode === SkyBackdropMode.VISIBLE_PHOTOGRAPHY) {
-            NativeSkyMapView({
-              widthPixels: this.skyViewportWidth,
-              heightPixels: this.skyViewportHeight,
-              snapshotRevision: this.normalViewportGeneration,
-              quaternionX: this.normalViewState.viewQuaternion.x,
-              quaternionY: this.normalViewState.viewQuaternion.y,
-              quaternionZ: this.normalViewState.viewQuaternion.z,
-              quaternionW: this.normalViewState.viewQuaternion.w,
-              fieldOfViewDegrees: this.normalViewState.fieldOfViewDegrees,
-              timestampMs: this.normalTimeState.timestampMs,
-              layerMask: this.nativeSkyLayerMask(),
-              onPhaseChange: (phase: SkyGpuRendererPhase, message: string): void => {
-                this.applyNativeSkyRendererPhase(phase, message);
-              },
-              onCatalogReadyChange: (ready: boolean): void => {
-                // NAPI 接受与 GL 线程上传必须同时完成，才能隐藏 Canvas 静态目录。
-                this.nativeSkyStaticCatalogReady = ready && this.nativeSkyCatalogSubmitted;
-              }
-            })
+        NormalSkyWorkspace({
+          scene: this.normalScene,
+          viewState: this.normalViewState,
+          widthPixels: this.skyViewportWidth,
+          heightPixels: this.skyViewportHeight,
+          snapshotRevision: this.normalViewportGeneration,
+          timestampMs: this.normalTimeState.timestampMs,
+          layerMask: this.nativeSkyLayerMask(),
+          backdropMode: this.normalBackdropMode,
+          photographyBackdropVisible: this.hasVisibleSkySurveyBackdrop(),
+          gpuStaticCatalogVisible: this.hasVisibleNativeSkyStaticCatalog(),
+          interactionActive: this.normalSceneInteractive,
+          observerLatitudeDegrees: this.observer === undefined ? 0.0 : this.observer.latitudeDegrees,
+          observerLongitudeDegrees: this.observer === undefined ? 0.0 : this.observer.longitudeDegrees,
+          observerAvailable: this.observer !== undefined,
+          onPhaseChange: (phase: SkyGpuRendererPhase, message: string): void => {
+            this.applyNativeSkyRendererPhase(phase, message);
+          },
+          onCatalogReadyChange: (ready: boolean): void => {
+            this.nativeSkyRenderCoordinator.applyCatalogReady(ready);
+          },
+          onObjectSelected: (objectId: string): void => {
+            this.selectNormalSkyObject(objectId);
+          },
+          onPanStart: (): void => { this.normalSkyInteractionController.beginPan(); },
+          onPanUpdate: (offsetX: number, offsetY: number): void => {
+            this.normalSkyInteractionController.updatePan(
+              this.normalSkySize(), offsetX, offsetY);
+          },
+          onPanEnd: (velocityX: number, velocityY: number): void => {
+            this.normalSkyInteractionController.endPan(
+              this.normalSkySize(), velocityX, velocityY);
+          },
+          onScaleStart: (): void => {
+            this.normalSkyInteractionController.beginPointerScale();
+          },
+          onScaleUpdate: (scale: number, anchorX: number, anchorY: number): void => {
+            this.normalSkyInteractionController.updatePointerScale(
+              this.normalSkySize(), scale, anchorX, anchorY);
+          },
+          onScaleEnd: (): void => {
+            this.normalSkyInteractionController.endPointerScale();
+          },
+          onRotationStart: (): void => {
+            this.normalSkyInteractionController.beginPointerRotation();
+          },
+          onRotationUpdate: (angle: number, anchorX: number, anchorY: number): void => {
+            this.normalSkyInteractionController.updatePointerRotation(
+              this.normalSkySize(), angle, anchorX, anchorY);
+          },
+          onRotationEnd: (): void => {
+            this.normalSkyInteractionController.endPointerRotation();
           }
-          NormalSkyMap({
-            scene: this.normalScene,
-            widthPixels: this.skyViewportWidth,
-            heightPixels: this.skyViewportHeight,
-            photographyBackdropVisible: this.hasVisibleSkySurveyBackdrop(),
-            gpuStaticCatalogVisible: this.hasVisibleNativeSkyStaticCatalog(),
-            interactionActive: this.normalSceneInteractive,
-            onObjectSelected: (objectId: string): void => {
-              // 拖动事务中目录坐标仍持续变化，停手后的最终重建完成前不执行旧坐标命中。
-              if (this.normalSceneInteractive) {
-                return;
-              }
-              this.selectNormalSkyObject(objectId);
-            }
-          })
-          .width('100%')
-          .height('100%')
-        }
-        .width('100%')
-        .height('100%')
-        .transition(TransitionEffect.OPACITY.animation(MotionTokens.standard()))
+        })
       }
 
       if (this.skyMode === 0) {
@@ -1050,86 +1045,6 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .gesture(
-      GestureGroup(GestureMode.Parallel,
-        PanGesture({ fingers: 1, direction: PanDirection.All })
-          .onActionStart(() => {
-            this.stopNormalInertia();
-            this.stopNormalFly();
-            this.normalPanActive = true;
-            this.markNormalSceneInteractive();
-            this.lastPanOffsetX = 0.0;
-            this.lastPanOffsetY = 0.0;
-          })
-          .onActionUpdate((event: GestureEvent) => {
-            if (this.skyMode === 1) {
-              const deltaX: number = event.offsetX - this.lastPanOffsetX;
-              const deltaY: number = event.offsetY - this.lastPanOffsetY;
-              this.lastPanOffsetX = event.offsetX;
-              this.lastPanOffsetY = event.offsetY;
-              this.applyNormalViewState(NormalSkyViewStateService.pan(
-                this.normalViewState, this.normalSkySize(), deltaX, deltaY));
-              this.scheduleNormalSceneUpdate(true);
-            }
-          })
-          .onActionEnd((event: GestureEvent) => {
-            this.normalPanActive = false;
-            if (this.skyMode === 1) {
-              this.startNormalInertia(event.velocityX, event.velocityY);
-            } else {
-              this.requestNormalSceneSettle();
-            }
-          }),
-        PinchGesture({ fingers: 2 })
-          .onActionStart(() => {
-            this.stopNormalInertia();
-            this.stopNormalFly();
-            this.normalPinchActive = true;
-            this.markNormalSceneInteractive();
-            this.normalSkyGestureController.beginPointerScale();
-          })
-          .onActionUpdate((event: GestureEvent) => {
-            if (this.skyMode === 1) {
-              const update: NormalSkyGestureUpdate = this.normalSkyGestureController.updatePointerScale(
-                this.normalViewState, this.normalSkySize(), event.scale,
-                this.normalGestureAnchorX(event.pinchCenterX), this.normalGestureAnchorY(event.pinchCenterY));
-              if (update.changed) {
-                this.applyNormalViewState(update.viewState);
-                this.scheduleNormalSceneUpdate(true);
-              }
-            }
-          })
-          .onActionEnd(() => {
-            this.normalPinchActive = false;
-            this.normalSkyGestureController.endPointerScale();
-            this.requestNormalSceneSettle();
-          }),
-        RotationGesture({ fingers: 2 })
-          .onActionStart(() => {
-            this.stopNormalInertia();
-            this.stopNormalFly();
-            this.normalRotationActive = true;
-            this.markNormalSceneInteractive();
-            this.normalSkyGestureController.beginPointerRotation();
-          })
-          .onActionUpdate((event: GestureEvent) => {
-            if (this.skyMode === 1) {
-              const update: NormalSkyGestureUpdate = this.normalSkyGestureController.updatePointerRotation(
-                this.normalViewState, this.normalSkySize(), event.angle,
-                this.normalRotationAnchorX(event), this.normalRotationAnchorY(event));
-              if (update.changed) {
-                this.applyNormalViewState(update.viewState);
-                this.scheduleNormalSceneUpdate(true);
-              }
-            }
-          })
-          .onActionEnd(() => {
-            this.normalRotationActive = false;
-            this.normalSkyGestureController.endPointerRotation();
-            this.requestNormalSceneSettle();
-          })
-      )
-    )
   }
 
   @Builder
@@ -1398,8 +1313,8 @@ struct Index {
       onClose: (): void => { this.openSkyPanel(2); },
       onDayChange: (dayOffset: number): void => { this.selectPlanningDay(dayOffset); },
       onToggleLocationEditor: (): void => { this.togglePlanningLocationEditor(); },
-      onLatitudeChange: (value: string): void => { this.manualLatitudeText = value; },
-      onLongitudeChange: (value: string): void => { this.manualLongitudeText = value; },
+      onLatitudeChange: (value: string): void => { this.planningCoordinator.setManualLatitude(value); },
+      onLongitudeChange: (value: string): void => { this.planningCoordinator.setManualLongitude(value); },
       onApplyManualLocation: (): void => { this.applyManualPlanningLocation(); },
       onUseCurrentLocation: (): void => { this.refreshLocation(); },
       onRefreshWeather: (): void => { this.refreshWeatherForecast(); },
@@ -1614,7 +1529,9 @@ struct Index {
       .borderRadius(24)
       .animation(MotionTokens.quick())
       .onClick(() => {
-        this.getUIContext().animateTo(MotionTokens.standard(), () => { this.captureMode = mode; });
+        this.getUIContext().animateTo(MotionTokens.standard(), () => {
+          this.taskSessionCoordinator.setCaptureMode(mode);
+        });
       })
   }
 
@@ -1940,9 +1857,8 @@ struct Index {
     this.gestureSessionStartedAtMs = 0;
     this.lastAcceptedGestureFrameAtMs = 0;
     this.gestureSourceRunGeneration = 0;
-    this.handTransformActive = false;
     this.gestureInterpreter.reset();
-    this.normalSkyGestureController.endHandTransform();
+    this.normalSkyInteractionController.endSingleHandTransform();
   }
 
   private applyHandFrameSourceStatus(status: HandFrameSourceStatus): void {
@@ -2146,18 +2062,12 @@ struct Index {
   }
 
   private addSelectedTargetToPlan(): void {
-    const target: CelestialObject = this.selectedTarget();
-    this.activePlanningTargetId = target.id;
-    this.addTargetToPlan(target);
-    this.refreshPlanning();
+    this.planningCoordinator.addSelectedTarget();
   }
 
   /** 查看规划只切换规划上下文，不得隐式修改用户的目标清单。 */
   private openPlanningForSelectedTarget(): void {
-    const target: CelestialObject = this.selectedTarget();
-    this.activePlanningTargetId = target.id;
-    this.rememberPlanningTarget(target);
-    this.refreshPlanningAndWeather();
+    this.planningCoordinator.openSelectedTarget();
     this.workspaceDirection = -1;
     this.getUIContext().animateTo(MotionTokens.spring(), () => {
       this.activeSection = 0;
@@ -2168,301 +2078,83 @@ struct Index {
   }
 
   private addActivePlanningTargetToPlan(): void {
-    const target: CelestialObject = this.activePlanningTarget();
-    this.addTargetToPlan(target);
-    this.refreshPlanning();
-  }
-
-  private addTargetToPlan(target: CelestialObject): void {
-    if (this.plannedTargetIds.includes(target.id)) {
-      this.operationMessage = `${target.nameZh} 已在观测计划中`;
-      return;
-    }
-    if (this.plannedTargetIds.length >= MAX_PLANNED_TARGETS) {
-      this.operationMessage = `观测计划最多保留 ${MAX_PLANNED_TARGETS} 个目标`;
-      return;
-    }
-    this.rememberPlanningTarget(target);
-    this.plannedTargetIds = this.plannedTargetIds.concat([target.id]);
-    this.operationMessage = `已把 ${target.nameZh} 加入观测计划`;
+    this.planningCoordinator.addActiveTarget();
   }
 
   private removePlannedTarget(targetId: string): void {
-    const removedTarget: CelestialObject | undefined = this.planningTargetById(targetId);
-    const remaining: string[] = [];
-    for (let index: number = 0; index < this.plannedTargetIds.length; index++) {
-      if (this.plannedTargetIds[index] !== targetId) remaining.push(this.plannedTargetIds[index]);
-    }
-    this.plannedTargetIds = remaining;
-    const customRemaining: CelestialObject[] = [];
-    for (let index: number = 0; index < this.customPlanningTargets.length; index++) {
-      if (this.customPlanningTargets[index].id !== targetId) {
-        customRemaining.push(this.customPlanningTargets[index]);
-      }
-    }
-    this.customPlanningTargets = customRemaining;
-    if (this.activePlanningTargetId === targetId) {
-      this.activePlanningTargetId = remaining.length > 0 ? remaining[0] : this.selectedTargetId;
-    }
-    if (removedTarget !== undefined) {
-      this.operationMessage = `已从观测计划移除 ${removedTarget.nameZh}`;
-    }
-    this.refreshPlanning();
+    this.planningCoordinator.removeTarget(targetId);
   }
 
   private selectPlanningTarget(targetId: string): void {
-    const target: CelestialObject | undefined = this.planningTargetById(targetId);
-    if (target === undefined) return;
-    this.activePlanningTargetId = targetId;
-    this.refreshPlanning();
+    this.planningCoordinator.selectTarget(targetId);
   }
 
   private ensureActivePlanningTarget(): void {
-    if (this.activePlanningTargetId.length > 0 &&
-      this.planningTargetById(this.activePlanningTargetId) !== undefined) return;
-    const target: CelestialObject = this.selectedTarget();
-    this.activePlanningTargetId = target.id;
-    this.rememberPlanningTarget(target);
+    this.planningCoordinator.ensureActiveTarget();
   }
 
   private activePlanningTarget(): CelestialObject {
-    const target: CelestialObject | undefined = this.planningTargetById(this.activePlanningTargetId);
-    return target === undefined ? this.selectedTarget() : target;
-  }
-
-  private rememberPlanningTarget(target: CelestialObject): void {
-    if (CelestialCatalog.getById(target.id) !== undefined) return;
-    for (let index: number = 0; index < this.customPlanningTargets.length; index++) {
-      if (this.customPlanningTargets[index].id === target.id) return;
-    }
-    this.customPlanningTargets.push(target);
-  }
-
-  private planningTargetById(targetId: string): CelestialObject | undefined {
-    const catalogTarget: CelestialObject | undefined = CelestialCatalog.getById(targetId);
-    if (catalogTarget !== undefined) return catalogTarget;
-    for (let index: number = 0; index < this.customPlanningTargets.length; index++) {
-      if (this.customPlanningTargets[index].id === targetId) return this.customPlanningTargets[index];
-    }
-    if (this.selectedCustomTarget !== undefined && this.selectedCustomTarget.id === targetId) {
-      return this.selectedCustomTarget;
-    }
-    return undefined;
-  }
-
-  private planningStartAtMs(): number {
-    return this.planningPeriod().startAtMs;
+    return this.planningCoordinator.activeTarget();
   }
 
   private planningPeriod(): ObservationNightPeriod {
-    return PlanningPeriodService.resolve(Date.now(), this.planningDayOffset);
+    return this.planningPeriodState;
   }
 
   private planningPageState(): PlanningPageState {
-    if (this.observer === undefined) return PlanningPageState.NEEDS_LOCATION;
-    if (this.planningBusy || this.weatherStatus === WeatherDataStatus.LOADING) {
-      return PlanningPageState.WEATHER_LOADING;
-    }
-    if (this.weatherStatus === WeatherDataStatus.LIVE || this.weatherStatus === WeatherDataStatus.CACHED) {
-      return PlanningPageState.READY;
-    }
-    if (this.weatherStatus === WeatherDataStatus.UNAVAILABLE) return PlanningPageState.WEATHER_UNAVAILABLE;
-    return PlanningPageState.ASTRONOMY_ONLY;
+    return this.planningPageStateValue;
   }
 
   private refreshPlanningAndWeather(): void {
-    const period: ObservationNightPeriod = this.planningPeriod();
-    this.refreshPlanning(period);
-    if (this.observer !== undefined && !this.planningBusy &&
-      (this.weatherForecast === undefined ||
-        Date.now() - this.weatherForecast.fetchedAtMs > 30 * 60 * 1000)) {
-      this.refreshWeatherForecast();
-    }
+    this.planningCoordinator.refreshPlanningAndWeather();
   }
 
   private selectPlanningDay(dayOffset: number): void {
-    if (dayOffset === this.planningDayOffset || dayOffset < 0 || dayOffset > 1) return;
-    const period: ObservationNightPeriod = PlanningPeriodService.resolve(Date.now(), dayOffset);
-    // 业务日期先直接提交，再使用同一个 period 生成快照；动画不能参与规划数据的时序。
-    this.planningDayOffset = dayOffset;
-    this.refreshPlanning(period);
+    this.planningCoordinator.selectDay(dayOffset);
   }
 
   private togglePlanningLocationEditor(): void {
-    this.getUIContext().animateTo(MotionTokens.standard(), () => {
-      this.planningLocationEditorOpen = !this.planningLocationEditorOpen;
-    });
-  }
-
-  private refreshPlanning(period?: ObservationNightPeriod): void {
-    if (this.observer === undefined) {
-      this.planningResult = undefined;
-      this.activePlanningResult = undefined;
-      this.activePlanningSnapshot = undefined;
-      this.refreshPlannedTargetSummaries();
-      return;
-    }
-    const constraints: ObservationPlanningConstraints = ObservationPlanningService.defaultConstraints();
-    constraints.horizonHours = 24;
-    const resolvedPeriod: ObservationNightPeriod = period === undefined ? this.planningPeriod() : period;
-    const startAtMs: number = resolvedPeriod.startAtMs;
-    try {
-      this.planningResult = ObservationPlanningService.plan(
-        this.selectedTarget(), this.observer, startAtMs, this.weatherForecast, constraints);
-      const planningTarget: CelestialObject = this.activePlanningTarget();
-      this.activePlanningResult = planningTarget.id === this.selectedTargetId ? this.planningResult :
-        ObservationPlanningService.plan(
-          planningTarget, this.observer, startAtMs, this.weatherForecast, constraints);
-      if (this.activePlanningResult.startAtMs !== resolvedPeriod.startAtMs ||
-        this.activePlanningResult.endAtMs !== resolvedPeriod.endAtMs) {
-        throw new Error('规划结果与当前观测夜不一致');
-      }
-      this.planningGeneration++;
-      this.activePlanningSnapshot = PlanningSnapshotService.create(
-        this.planningGeneration,
-        resolvedPeriod.selection === ObservationNightSelection.TONIGHT ? 0 : 1,
-        resolvedPeriod,
-        planningTarget.id,
-        this.observer,
-        this.planningLocationSource,
-        this.planningLocationProvisional,
-        this.activePlanningResult);
-      this.refreshPlannedTargetSummaries(startAtMs, constraints);
-    } catch (error) {
-      this.planningResult = undefined;
-      this.activePlanningResult = undefined;
-      this.activePlanningSnapshot = undefined;
-      this.operationMessage = `观测规划失败：${error}`;
-    }
-  }
-
-  private refreshPlannedTargetSummaries(startAtMs?: number,
-    constraints?: ObservationPlanningConstraints): void {
-    const summaries: PlanningTargetSummary[] = [];
-    for (let index: number = 0; index < this.plannedTargetIds.length; index++) {
-      const target: CelestialObject | undefined = this.planningTargetById(this.plannedTargetIds[index]);
-      if (target === undefined) continue;
-      const summary: PlanningTargetSummary = {
-        targetId: target.id,
-        targetName: target.nameZh,
-        designation: target.designation,
-        included: true,
-        recommendation: OutingRecommendation.UNAVAILABLE,
-        unavailableReason: '设置地点后计算'
-      };
-      if (this.observer === undefined || startAtMs === undefined || constraints === undefined) {
-        summaries.push(summary);
-        continue;
-      }
-      const result: ObservationPlanningResult = ObservationPlanningService.plan(
-        target, this.observer, startAtMs, this.weatherForecast, constraints);
-      summary.recommendation = result.recommendation;
-      summary.unavailableReason = '本夜无可用窗口';
-      if (result.bestWindow !== undefined) {
-        summary.bestWindowStartAtMs = result.bestWindow.startAtMs;
-        summary.bestWindowEndAtMs = result.bestWindow.endAtMs;
-        summary.astronomyScore = result.bestWindow.astronomyScore;
-        if (result.overallScore !== undefined) summary.overallScore = result.overallScore;
-        summary.unavailableReason = '';
-      } else if (result.riseTransitSet.status === VisibilityStatus.COORDINATE_UNAVAILABLE) {
-        summary.unavailableReason = '目录坐标待补充';
-      }
-      summaries.push(summary);
-    }
-    this.plannedTargetSummaries = summaries;
+    this.planningCoordinator.toggleLocationEditor();
   }
 
   private applyManualPlanningLocation(): void {
-    const latitude: number = Number(this.manualLatitudeText.trim());
-    const longitude: number = Number(this.manualLongitudeText.trim());
-    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-      !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-      this.operationMessage = '手动地点无效：纬度需在 -90 到 90，经度需在 -180 到 180';
-      return;
-    }
-    this.locationRequestGeneration++;
-    this.planningLocationBusy = false;
-    this.weatherRequestGeneration++;
-    this.planningBusy = false;
-    this.observer = {
-      latitudeDegrees: latitude,
-      longitudeDegrees: longitude,
-      elevationMeters: 0,
-      timestampMs: Date.now()
-    };
-    this.locationSynced = false;
-    this.locationAccuracy = 0;
-    this.locationText = `${latitude.toFixed(2)}, ${longitude.toFixed(2)}`;
-    this.planningLocationSource = '手动坐标';
-    this.planningLocationProvisional = false;
-    this.weatherForecast = undefined;
-    this.weatherStatus = WeatherDataStatus.NOT_REQUESTED;
-    this.weatherMessage = '地点已改变 · 天气预报待更新';
-    this.operationMessage = '手动观测地点已应用；赤道仪位置仍需单独同步';
-    this.updateNormalScene();
-    this.updateProjectedTargets(true);
-    this.refreshPlanning();
-    this.getUIContext().animateTo(MotionTokens.standard(), () => {
-      this.planningLocationEditorOpen = false;
-    });
-    this.refreshWeatherForecast();
+    this.planningCoordinator.applyManualLocation();
   }
 
   private async refreshWeatherForecast(): Promise<void> {
-    if (this.observer === undefined || this.planningBusy) return;
-    const requestGeneration: number = ++this.weatherRequestGeneration;
-    const requestObserver: ObserverState = {
-      latitudeDegrees: this.observer.latitudeDegrees,
-      longitudeDegrees: this.observer.longitudeDegrees,
-      elevationMeters: this.observer.elevationMeters,
-      timestampMs: Date.now()
-    };
-    const previous: WeatherForecast | undefined = this.weatherForecast;
-    this.planningBusy = true;
-    this.weatherStatus = WeatherDataStatus.LOADING;
-    this.weatherMessage = '正在更新预报 · 天文窗口仍可查看';
-    try {
-      const forecast: WeatherForecast = await this.weatherService.fetch(requestObserver);
-      if (requestGeneration !== this.weatherRequestGeneration || this.observer === undefined ||
-        Math.abs(this.observer.latitudeDegrees - requestObserver.latitudeDegrees) >
-        0.0001 || Math.abs(this.observer.longitudeDegrees - requestObserver.longitudeDegrees) > 0.0001) {
-        return;
-      }
-      this.weatherForecast = forecast;
-      this.weatherStatus = WeatherDataStatus.LIVE;
-      this.weatherMessage = `预报更新于 ${this.formatClockTime(forecast.fetchedAtMs)}`;
-    } catch (error) {
-      if (requestGeneration !== this.weatherRequestGeneration) return;
-      const cacheUsable: boolean = previous !== undefined && Date.now() - previous.fetchedAtMs <= 86400000 &&
-        Math.abs(previous.latitudeDegrees - requestObserver.latitudeDegrees) <= 0.2 &&
-        Math.abs(previous.longitudeDegrees - requestObserver.longitudeDegrees) <= 0.2;
-      if (cacheUsable && previous !== undefined) {
-        this.weatherForecast = {
-          status: WeatherDataStatus.CACHED,
-          sourceName: previous.sourceName,
-          sourceUrl: previous.sourceUrl,
-          fetchedAtMs: previous.fetchedAtMs,
-          latitudeDegrees: previous.latitudeDegrees,
-          longitudeDegrees: previous.longitudeDegrees,
-          timezone: previous.timezone,
-          utcOffsetSeconds: previous.utcOffsetSeconds,
-          forecastDays: previous.forecastDays,
-          hourly: previous.hourly.slice(),
-          errorMessage: `${error}`
-        };
-        this.weatherStatus = WeatherDataStatus.CACHED;
-        this.weatherMessage = `使用 ${this.weatherAgeText(previous.fetchedAtMs)}前的缓存预报`;
-      } else {
-        this.weatherForecast = undefined;
-        this.weatherStatus = WeatherDataStatus.UNAVAILABLE;
-        this.weatherMessage = '天气未获取 · 仅按天文条件规划';
-      }
-    } finally {
-      if (requestGeneration === this.weatherRequestGeneration) {
-        this.planningBusy = false;
-        this.refreshPlanning();
-      }
-    }
+    await this.planningCoordinator.refreshWeatherForecast();
+  }
+
+  private refreshPlanning(): void {
+    this.planningCoordinator.refreshPlanning();
+  }
+
+  /** 将协调器的固定状态快照映射到 ArkUI；页面不再拼装规划异步结果。 */
+  private applyPlanningCoordinatorState(state: PlanningCoordinatorState): void {
+    this.planningDayOffset = state.planningDayOffset;
+    this.plannedTargetIds = state.plannedTargetIds;
+    this.activePlanningTargetId = state.activePlanningTargetId;
+    this.plannedTargetSummaries = state.plannedTargetSummaries;
+    this.planningResult = state.planningResult;
+    this.activePlanningResult = state.activePlanningResult;
+    this.activePlanningSnapshot = state.activePlanningSnapshot;
+    this.planningBusy = state.planningBusy;
+    this.planningLocationBusy = state.planningLocationBusy;
+    this.planningLocationProvisional = state.planningLocationProvisional;
+    this.planningLocationSource = state.planningLocationSource;
+    this.manualLatitudeText = state.manualLatitudeText;
+    this.manualLongitudeText = state.manualLongitudeText;
+    this.weatherStatus = state.weatherStatus;
+    this.weatherMessage = state.weatherMessage;
+    this.weatherDetailsValue = state.weatherDetailsText;
+    this.weatherSourceShortValue = state.weatherSourceShortText;
+    this.weatherRequiresConfirmationValue = state.weatherRequiresConfirmation;
+    this.observer = state.observer;
+    this.locationText = state.locationText;
+    this.locationAccuracy = state.locationAccuracy;
+    this.planningLocationEditorOpen = state.planningLocationEditorOpen;
+    this.planningPeriodState = state.period;
+    this.planningPageStateValue = state.pageState;
   }
 
   private weatherStatusColor(): ResourceColor {
@@ -2500,23 +2192,11 @@ struct Index {
    * 但界面必须降级为“天气待确认”，避免给用户过度确定的出行建议。
    */
   private weatherRequiresConfirmation(): boolean {
-    if (this.weatherForecast === undefined) return false;
-    return this.weatherStatus === WeatherDataStatus.CACHED ||
-      Date.now() - this.weatherForecast.fetchedAtMs > 3 * 60 * 60 * 1000;
-  }
-
-  private weatherAgeText(fetchedAtMs: number): string {
-    const ageMinutes: number = Math.max(1, Math.floor((Date.now() - fetchedAtMs) / 60000));
-    if (ageMinutes < 60) return `${ageMinutes} 分钟`;
-    const ageHours: number = Math.floor(ageMinutes / 60);
-    return `${ageHours} 小时`;
+    return this.weatherRequiresConfirmationValue;
   }
 
   private weatherSourceShortText(): string {
-    if (this.weatherStatus === WeatherDataStatus.LOADING) return '预报更新中';
-    if (this.weatherForecast !== undefined && !this.weatherRequiresConfirmation()) return '在线预报';
-    if (this.weatherForecast !== undefined) return '预报待更新';
-    return '仅天文条件';
+    return this.weatherSourceShortValue;
   }
 
   private planningPeekWindowText(): string {
@@ -2604,10 +2284,7 @@ struct Index {
   }
 
   private weatherDetailsText(): string {
-    if (this.weatherForecast === undefined) return '';
-    const freshness: string = this.weatherRequiresConfirmation() ? '预报待确认' : '逐小时预报';
-    return `${this.weatherForecast.sourceName} · ${this.weatherForecast.timezone} · ` +
-      `${this.weatherForecast.forecastDays} 天${freshness}`;
+    return this.weatherDetailsValue;
   }
 
   private activeSkyTimestampMs(): number {
@@ -2624,45 +2301,15 @@ struct Index {
   }
 
   private canStartCapture(): boolean {
-    if (this.simulationActive() || !this.taskStoreReady || this.activeTaskSession !== undefined || this.operationBusy ||
-      this.mountConnection !== ConnectionState.CONNECTED ||
-      !this.mountHomed || !this.mountCoordinatesTopocentric || !this.selectedTarget().gotoAllowed ||
-      this.selectedTarget().id === 'solar-sun' ||
-      this.simulatedDeviceTimeBlocked()) {
-      return false;
-    }
-    const horizontal: HorizontalCoordinate | undefined = this.selectedHorizontal();
-    if (horizontal === undefined || horizontal.altitudeDegrees < 10.0) {
-      return false;
-    }
-    return this.captureMode === 0 || this.gatewayConnection === ConnectionState.CONNECTED;
+    return this.taskSessionCoordinator.canStartCapture();
   }
 
   private captureReadinessText(): string {
-    if (this.simulationActive()) return '演练模式只播放数字孪生流程；退出后才能执行真实观测';
-    if (!this.taskStoreReady) return '正在读取任务会话，请稍候';
-    if (this.activeTaskSession !== undefined) return '已有进行中的会话，请先在任务中心结束或继续';
-    if (this.operationBusy) return '正在执行设备操作，请稍候';
-    if (this.mountConnection !== ConnectionState.CONNECTED) return '请先连接 OnStepX 赤道仪';
-    if (this.simulatedDeviceTimeBlocked()) {
-      return '模拟时间只用于浏览和规划，立即观测/拍摄已禁用';
-    }
-    if (!this.mountCoordinatesTopocentric) return '固件坐标模式不是 TOPOCENTRIC(1)，自动运动已锁定';
-    if (!this.mountHomed) return '自动运动前必须完成两轴回零';
-    if (this.observer === undefined) return '需要系统定位才能计算目标方向';
-    if (this.selectedTarget().id === 'solar-sun') return '太阳永久禁止普通 GOTO';
-    if (!this.selectedTarget().gotoAllowed || this.selectedCoordinate() === undefined) return '目标缺少可靠坐标，禁止自动 GOTO';
-    const horizontal: HorizontalCoordinate | undefined = this.selectedHorizontal();
-    if (horizontal === undefined || horizontal.altitudeDegrees < 10.0) return '目标当前低于 10° 安全高度';
-    if (this.captureMode > 0 && this.gatewayConnection !== ConnectionState.CONNECTED) return '请先连接 EOS R7 相机网关';
-    return this.locationSynced ? '目标方向与设备安全检查通过' : '准备就绪；开始前将自动同步地点和真实时间';
+    return this.taskSessionCoordinator.captureReadinessText();
   }
 
   private adjustSetting(setting: number, delta: number, minimum: number, maximum: number): void {
-    if (setting === 0) this.exposureSeconds = this.clamp(this.exposureSeconds + delta, minimum, maximum);
-    if (setting === 1) this.frameCount = this.clamp(this.frameCount + delta, minimum, maximum);
-    if (setting === 2) this.iso = this.clamp(this.iso + delta, minimum, maximum);
-    if (setting === 3) this.intervalSeconds = this.clamp(this.intervalSeconds + delta, minimum, maximum);
+    this.taskSessionCoordinator.adjustSetting(setting, delta, minimum, maximum);
   }
 
   private clamp(value: number, minimum: number, maximum: number): number {
@@ -2720,21 +2367,9 @@ struct Index {
   }
 
   private ensureNativeSkyCatalogUploaded(): void {
-    try {
-      const stats = NativeSkyCatalogAssetService.ensureUploaded(
-        NATIVE_SKY_COMPONENT_ID, this.visibleStarCatalog, this.normalSkyCatalog);
-      if (stats !== undefined) {
-        this.nativeSkyCatalogSubmitted = true;
-        // 目录可能在页面回调挂载前已完成上传，因此在提交后主动对账一次原生状态。
-        const status = NativeSkyRenderBridge.getRendererStatus(NATIVE_SKY_COMPONENT_ID);
-        this.nativeSkyStaticCatalogReady = status.staticCatalogReady;
-      }
-    } catch (error) {
-      // GPU 目录失败只影响摄影增强；Canvas 导航星图继续保留完整离线目录。
-      this.nativeSkyCatalogSubmitted = false;
-      this.nativeSkyStaticCatalogReady = false;
-      this.operationMessage = `GPU 天球目录准备失败，已保留导航星图：${error}`;
-    }
+    const message: string = this.nativeSkyRenderCoordinator.ensureCatalogUploaded(
+      this.visibleStarCatalog, this.normalSkyCatalog);
+    if (message.length > 0) this.operationMessage = message;
   }
 
   private normalSkySize(): SkyMapSize {
@@ -2771,7 +2406,6 @@ struct Index {
 
   private scheduleNormalSceneUpdate(interactive: boolean = false): void {
     if (interactive) {
-      this.markNormalSceneInteractive();
       if (this.hasVisibleNativeSkyStaticCatalog()) {
         // GPU 已拥有全天恒星和星座线；交互中只提交四元数，停手后再重建一次标签和命中目录。
         return;
@@ -2811,44 +2445,6 @@ struct Index {
     this.rebuildNormalScene();
   }
 
-  private markNormalSceneInteractive(): void {
-    if (!this.normalSceneInteractive) {
-      this.normalSceneInteractive = true;
-      // 首个移动事件就切换到 GPU 动态图层，不能等第二帧四元数提交才让行星重新出现。
-      this.submitNativeSkyFrame();
-    }
-    if (this.normalSceneSettleTimer >= 0) {
-      clearTimeout(this.normalSceneSettleTimer);
-      this.normalSceneSettleTimer = -1;
-    }
-  }
-
-  /**
-   * 只在真实指针事务、惯性、搜索飞行和单掌事务都结束后恢复精确天球。
-   * 旧实现按“140ms 没收到事件”猜测停手；一旦主线程卡住，定时器会在手指仍按下时
-   * 触发完整重建并继续放大卡顿。这里改由明确生命周期收敛。
-   */
-  private requestNormalSceneSettle(): void {
-    if (this.normalPanActive || this.normalPinchActive || this.normalRotationActive ||
-      this.normalInertiaTimer >= 0 || this.normalFlyTimer >= 0 || this.handTransformActive) {
-      return;
-    }
-    if (this.normalSceneSettleTimer >= 0) {
-      clearTimeout(this.normalSceneSettleTimer);
-    }
-    this.normalSceneSettleTimer = setTimeout(() => {
-      this.normalSceneSettleTimer = -1;
-      if (this.normalPanActive || this.normalPinchActive || this.normalRotationActive ||
-        this.normalInertiaTimer >= 0 || this.normalFlyTimer >= 0 || this.handTransformActive) {
-        return;
-      }
-      this.normalSceneInteractive = false;
-      if (this.activeSection === 0 && this.skyMode === 1) {
-        this.updateNormalScene();
-      }
-    }, 90);
-  }
-
   private clearScheduledNormalSceneUpdate(): void {
     // postFrameCallback 没有取消接口；清除 pending 后，已入队回调会安全地空操作。
     this.normalSceneFramePending = false;
@@ -2879,24 +2475,16 @@ struct Index {
 
   private ensureNativeSkyDynamicObjectsUploaded(timestampMs: number): void {
     if (this.normalBackdropMode !== SkyBackdropMode.VISIBLE_PHOTOGRAPHY) return;
-    try {
-      NativeSkyDynamicObjectService.ensureSubmitted(
-        NATIVE_SKY_COMPONENT_ID, timestampMs, this.selectedTargetId);
-    } catch (error) {
-      // 动态点精灵只负责交互连续性；失败时停手后的 Canvas 精细图符仍然完整可用。
-      this.operationMessage = `GPU 太阳系图层准备失败，已保留普通图符：${error}`;
-    }
+    const message: string = this.nativeSkyRenderCoordinator.ensureDynamicObjects(
+      timestampMs, this.selectedTargetId);
+    if (message.length > 0) this.operationMessage = message;
   }
 
   private ensureNativeSkyDeepSkyObjectsUploaded(): void {
     if (this.normalBackdropMode !== SkyBackdropMode.VISIBLE_PHOTOGRAPHY) return;
-    try {
-      NativeSkyDeepSkyObjectService.ensureSubmitted(
-        NATIVE_SKY_COMPONENT_ID, this.selectedTargetId);
-    } catch (error) {
-      // 深空点精灵仅补足交互连续性；停手后的 Canvas 精细图符和命中仍可独立工作。
-      this.operationMessage = `GPU 深空图层准备失败，已保留普通图符：${error}`;
-    }
+    const message: string = this.nativeSkyRenderCoordinator.ensureDeepSkyObjects(
+      this.selectedTargetId);
+    if (message.length > 0) this.operationMessage = message;
   }
 
   private isPhotographyBackdropActive(): boolean {
@@ -2906,125 +2494,35 @@ struct Index {
 
   /** 首帧成功且视场足够宽时才露出 GPU 银河；深视场继续使用清晰的目录导航星图。 */
   private hasVisibleSkySurveyBackdrop(): boolean {
-    return this.isPhotographyBackdropActive() &&
-      this.skySurveyBackdropStatus === SkySurveyBackdropStatus.READY &&
-      SkySurveyBackdropService.opacityForFieldOfView(
-        this.normalViewport.fieldOfViewDegrees) > 0.0;
+    return this.nativeSkyRenderCoordinator.hasVisibleBackdrop(
+      this.isPhotographyBackdropActive(), this.normalViewport.fieldOfViewDegrees);
   }
 
   private hasVisibleNativeSkyStaticCatalog(): boolean {
-    return this.hasVisibleSkySurveyBackdrop() && this.nativeSkyStaticCatalogReady;
+    return this.nativeSkyRenderCoordinator.hasVisibleStaticCatalog(
+      this.isPhotographyBackdropActive(), this.normalViewport.fieldOfViewDegrees);
   }
 
   private nativeSkyLayerMask(): number {
-    let mask: number = NATIVE_SKY_LAYER_STARS;
-    if (this.normalLayers.constellationLines) {
-      mask |= NATIVE_SKY_LAYER_CONSTELLATION_LINES;
-    }
-    if (this.normalLayers.solarSystem && this.normalSceneInteractive &&
-      this.hasVisibleNativeSkyStaticCatalog()) {
-      mask |= NATIVE_SKY_LAYER_SOLAR_SYSTEM;
-    }
-    if (this.normalLayers.deepSky && this.normalSceneInteractive &&
-      this.hasVisibleNativeSkyStaticCatalog()) {
-      mask |= NATIVE_SKY_LAYER_DEEP_SKY;
-    }
-    return mask;
+    return this.nativeSkyRenderCoordinator.layerMask(
+      this.normalLayers, this.normalSceneInteractive,
+      this.hasVisibleNativeSkyStaticCatalog(), this.observer !== undefined);
   }
 
   /**
-   * 直接跨 NAPI 提交当前四元数，避免为了更新 GPU 的 10 个数字而让整个 Index 响应。
+   * 直接跨 NAPI 提交当前四元数和地点快照，避免为了更新 GPU 的 13 个数字而让整个 Index 响应。
    * 原生侧只保留最新快照；即使 120 Hz 触摸产生更快事件，也不会形成待绘队列。
    */
   private submitNativeSkyFrame(): void {
-    if (!this.isPhotographyBackdropActive()) return;
-    this.nativeSkyFrameBuffer[0] = this.normalViewportGeneration;
-    this.nativeSkyFrameBuffer[1] = this.normalViewState.viewQuaternion.x;
-    this.nativeSkyFrameBuffer[2] = this.normalViewState.viewQuaternion.y;
-    this.nativeSkyFrameBuffer[3] = this.normalViewState.viewQuaternion.z;
-    this.nativeSkyFrameBuffer[4] = this.normalViewState.viewQuaternion.w;
-    this.nativeSkyFrameBuffer[5] = this.normalViewState.fieldOfViewDegrees;
-    this.nativeSkyFrameBuffer[6] = this.skyViewportWidth;
-    this.nativeSkyFrameBuffer[7] = this.skyViewportHeight;
-    this.nativeSkyFrameBuffer[8] = this.normalTimeState.timestampMs;
-    this.nativeSkyFrameBuffer[9] = this.nativeSkyLayerMask();
-    NativeSkyRenderBridge.submitFrame(NATIVE_SKY_COMPONENT_ID, this.nativeSkyFrameBuffer);
-  }
-
-  private applySkySurveyBackdropStatus(status: SkySurveyBackdropStatus, message: string): void {
-    if (status === this.skySurveyBackdropStatus) {
-      return;
-    }
-    this.skySurveyBackdropStatus = status;
-    if (status === SkySurveyBackdropStatus.FAILED && message.length > 0) {
-      this.operationMessage = message;
-    }
+    this.nativeSkyRenderCoordinator.submitFrame(
+      this.isPhotographyBackdropActive(), this.normalViewportGeneration,
+      this.normalViewState, this.skyViewportWidth, this.skyViewportHeight,
+      this.normalTimeState.timestampMs, this.nativeSkyLayerMask(), this.observer);
   }
 
   /** 原生 READY 仅能由首帧成功交换触发，Surface 创建和 EGL 初始化期间继续保留导航星图。 */
   private applyNativeSkyRendererPhase(phase: SkyGpuRendererPhase, message: string): void {
-    if (phase === SkyGpuRendererPhase.SURFACE_WAITING || phase === SkyGpuRendererPhase.CONTEXT_READY ||
-      phase === SkyGpuRendererPhase.ASSETS_LOADING || phase === SkyGpuRendererPhase.UNINITIALIZED) {
-      this.applySkySurveyBackdropStatus(SkySurveyBackdropStatus.LOADING, message);
-      return;
-    }
-    if (phase === SkyGpuRendererPhase.READY) {
-      this.applySkySurveyBackdropStatus(SkySurveyBackdropStatus.READY, message);
-      return;
-    }
-    if (phase === SkyGpuRendererPhase.FAILED || phase === SkyGpuRendererPhase.FALLBACK ||
-      phase === SkyGpuRendererPhase.CONTEXT_LOST) {
-      this.nativeSkyStaticCatalogReady = false;
-      this.applySkySurveyBackdropStatus(SkySurveyBackdropStatus.FAILED, message);
-      return;
-    }
-    if (phase === SkyGpuRendererPhase.PAUSED) {
-      this.nativeSkyStaticCatalogReady = false;
-      this.applySkySurveyBackdropStatus(SkySurveyBackdropStatus.DISABLED, message);
-    }
-  }
-
-  private normalGestureAnchorX(value: number): number {
-    const width: number = Math.max(1.0, this.skyViewportWidth);
-    const safeValue: number = Number.isFinite(value) ? value : width / 2.0;
-    return this.clamp(safeValue, 0.0, width);
-  }
-
-  private normalGestureAnchorY(value: number): number {
-    const height: number = Math.max(1.0, this.skyViewportHeight);
-    const safeValue: number = Number.isFinite(value) ? value : height / 2.0;
-    return this.clamp(safeValue, 0.0, height);
-  }
-
-  /**
-   * RotationGestureEvent 没有 pinchCenterX/Y；旋转中心必须由当前参与手势的
-   * fingerList 计算。此前读取捏合事件专属字段会在真机上得到 0，导致整个
-   * 天球绕左上角而不是双指中心旋转。
-   */
-  private normalRotationAnchorX(event: GestureEvent): number {
-    let totalX: number = 0.0;
-    let validFingerCount: number = 0;
-    for (let index: number = 0; index < event.fingerList.length; index++) {
-      const localX: number = event.fingerList[index].localX;
-      if (!Number.isFinite(localX)) continue;
-      totalX += localX;
-      validFingerCount++;
-    }
-    if (validFingerCount < 2) return Math.max(1.0, this.skyViewportWidth) / 2.0;
-    return this.normalGestureAnchorX(totalX / validFingerCount);
-  }
-
-  private normalRotationAnchorY(event: GestureEvent): number {
-    let totalY: number = 0.0;
-    let validFingerCount: number = 0;
-    for (let index: number = 0; index < event.fingerList.length; index++) {
-      const localY: number = event.fingerList[index].localY;
-      if (!Number.isFinite(localY)) continue;
-      totalY += localY;
-      validFingerCount++;
-    }
-    if (validFingerCount < 2) return Math.max(1.0, this.skyViewportHeight) / 2.0;
-    return this.normalGestureAnchorY(totalY / validFingerCount);
+    this.nativeSkyRenderCoordinator.applyRendererPhase(phase, message);
   }
 
   private setNormalLayer(layer: number, enabled: boolean): void {
@@ -3057,7 +2555,7 @@ struct Index {
     }
     this.normalBackdropMode = mode;
     if (mode === SkyBackdropMode.NAVIGATION) {
-      this.skySurveyBackdropStatus = SkySurveyBackdropStatus.DISABLED;
+      this.nativeSkyRenderCoordinator.disable();
       this.operationMessage = '已切换为导航星图';
     } else {
       this.operationMessage = '已切换为摄影底图；仅作视觉参考，不参与定位或设备控制';
@@ -3078,16 +2576,14 @@ struct Index {
   }
 
   private homeNormalSky(): void {
-    this.clearNormalMotion();
-    this.applyNormalViewState(NormalSkyViewStateService.home(
-      this.normalObserver(this.normalTimeState.timestampMs), this.normalViewState.orientation));
+    this.normalSkyInteractionController.home(
+      this.normalObserver(this.normalTimeState.timestampMs), this.normalViewState.orientation);
     this.updateNormalScene();
   }
 
   private resetNormalSkyNorth(): void {
-    this.clearNormalMotion();
-    this.applyNormalViewState(NormalSkyViewStateService.resetNorth(
-      this.normalViewState, this.normalObserver(this.normalTimeState.timestampMs)));
+    this.normalSkyInteractionController.resetNorth(
+      this.normalObserver(this.normalTimeState.timestampMs));
     this.updateNormalScene();
   }
 
@@ -3096,8 +2592,8 @@ struct Index {
     const orientation: SkyMapOrientation =
       this.normalViewState.orientation === SkyMapOrientation.EQUATORIAL_NORTH_UP ?
         SkyMapOrientation.HORIZON_ZENITH : SkyMapOrientation.EQUATORIAL_NORTH_UP;
-    this.applyNormalViewState(NormalSkyViewStateService.home(
-      this.normalObserver(this.normalTimeState.timestampMs), orientation));
+    this.normalSkyInteractionController.home(
+      this.normalObserver(this.normalTimeState.timestampMs), orientation);
     if (orientation === SkyMapOrientation.HORIZON_ZENITH && this.observer === undefined) {
       this.operationMessage = '地平线需要观测地点；当前仍可浏览完整离线天球';
     } else {
@@ -3138,9 +2634,8 @@ struct Index {
   }
 
   private zoomNormalSky(scale: number): void {
-    this.clearNormalMotion();
-    this.applyNormalViewState(NormalSkyViewStateService.zoomAt(this.normalViewState,
-      this.normalSkySize(), scale, this.skyViewportWidth / 2.0, this.skyViewportHeight / 2.0));
+    this.normalSkyInteractionController.zoom(this.normalSkySize(), scale,
+      this.skyViewportWidth / 2.0, this.skyViewportHeight / 2.0);
     this.scheduleNormalSceneUpdate();
   }
 
@@ -3149,11 +2644,8 @@ struct Index {
     const target: number = this.clamp(fieldOfViewDegrees,
       NormalSkyProjectionService.MIN_FIELD_OF_VIEW_DEGREES,
       NormalSkyProjectionService.MAX_FIELD_OF_VIEW_DEGREES);
-    const scale: number = this.normalViewState.fieldOfViewDegrees / Math.max(0.001, target);
-    this.applyNormalViewState(NormalSkyViewStateService.zoomAt(this.normalViewState,
-      this.normalSkySize(), scale, this.skyViewportWidth / 2.0, this.skyViewportHeight / 2.0));
-    // 视场滑块会连续回调，必须走交互帧限流；事务结束后再恢复完整目录精度。
-    this.scheduleNormalSceneUpdate(true);
+    this.normalSkyInteractionController.setFieldOfView(this.normalSkySize(), target,
+      this.skyViewportWidth / 2.0, this.skyViewportHeight / 2.0);
   }
 
   private selectNormalSkyObject(objectId: string): void {
@@ -3199,80 +2691,15 @@ struct Index {
     const destination: NormalSkyViewState = NormalSkyViewStateService.flyTo(
       this.normalViewState, coordinate, targetField);
     if (this.skyMode !== 1) {
-      this.applyNormalViewState(destination);
+      this.normalSkyInteractionController.setViewState(destination);
       this.updateNormalScene();
       return;
     }
-    this.startNormalFly(destination);
-  }
-
-  private startNormalFly(destination: NormalSkyViewState): void {
-    this.clearNormalMotion();
-    this.markNormalSceneInteractive();
-    const source: NormalSkyViewState = this.normalViewState;
-    const startedAtMs: number = Date.now();
-    this.normalFlyTimer = setInterval(() => {
-      const elapsed: number = Date.now() - startedAtMs;
-      const linearProgress: number = Math.min(1.0, elapsed / 350.0);
-      const easedProgress: number = 1.0 - Math.pow(1.0 - linearProgress, 3.0);
-      this.applyNormalViewState(NormalSkyViewStateService.interpolate(
-        source, destination, easedProgress));
-      this.scheduleNormalSceneUpdate(true);
-      if (linearProgress >= 1.0) {
-        this.stopNormalFly();
-        this.requestNormalSceneSettle();
-      }
-    }, 16);
-  }
-
-  private startNormalInertia(velocityX: number, velocityY: number): void {
-    this.stopNormalInertia();
-    const initialVelocityX: number = Number.isFinite(velocityX) ? velocityX : 0.0;
-    const initialVelocityY: number = Number.isFinite(velocityY) ? velocityY : 0.0;
-    if (Math.abs(initialVelocityX) + Math.abs(initialVelocityY) < 120.0) {
-      this.requestNormalSceneSettle();
-      return;
-    }
-    this.markNormalSceneInteractive();
-    const durationMs: number = 320.0;
-    const startedAtMs: number = Date.now();
-    let previousAtMs: number = startedAtMs;
-    this.normalInertiaTimer = setInterval(() => {
-      const currentAtMs: number = Date.now();
-      const elapsedMs: number = currentAtMs - startedAtMs;
-      const deltaSeconds: number = Math.max(0.0, currentAtMs - previousAtMs) / 1000.0;
-      previousAtMs = currentAtMs;
-      const progress: number = this.clamp(elapsedMs / durationMs, 0.0, 1.0);
-      const decay: number = (1.0 - progress) * (1.0 - progress);
-      this.applyNormalViewState(NormalSkyViewStateService.panWithVelocity(
-        this.normalViewState, this.normalSkySize(),
-        initialVelocityX * decay, initialVelocityY * decay, deltaSeconds));
-      this.scheduleNormalSceneUpdate(true);
-      if (progress >= 1.0) {
-        this.stopNormalInertia();
-        this.requestNormalSceneSettle();
-      }
-    }, 16);
-  }
-
-  private stopNormalInertia(): void {
-    if (this.normalInertiaTimer >= 0) {
-      clearInterval(this.normalInertiaTimer);
-      this.normalInertiaTimer = -1;
-    }
-  }
-
-  private stopNormalFly(): void {
-    if (this.normalFlyTimer >= 0) {
-      clearInterval(this.normalFlyTimer);
-      this.normalFlyTimer = -1;
-    }
+    this.normalSkyInteractionController.startFly(destination);
   }
 
   private clearNormalMotion(): void {
-    this.stopNormalInertia();
-    this.stopNormalFly();
-    this.normalSkyGestureController.reset();
+    this.normalSkyInteractionController.clearMotion();
   }
 
   private startNormalSceneTimer(): void {
@@ -3316,14 +2743,7 @@ struct Index {
    */
   private finishNormalSceneInteraction(): void {
     this.clearScheduledNormalSceneUpdate();
-    if (this.normalSceneSettleTimer >= 0) {
-      clearTimeout(this.normalSceneSettleTimer);
-      this.normalSceneSettleTimer = -1;
-    }
-    this.normalSceneInteractive = false;
-    this.normalPanActive = false;
-    this.normalPinchActive = false;
-    this.normalRotationActive = false;
+    this.normalSkyInteractionController.finish();
   }
 
   private applyHandLandmarks(result: HandLandmarkAnalysisResult): void {
@@ -3352,26 +2772,15 @@ struct Index {
       this.gestureStatus = '捏合选择';
     } else if (frame.gesture === HandGesture.FIST_RESET) {
       this.endSingleHandTransform();
-      this.applyNormalViewState(NormalSkyViewStateService.home(
-        this.normalObserver(this.normalTimeState.timestampMs), this.normalViewState.orientation));
+      this.normalSkyInteractionController.home(
+        this.normalObserver(this.normalTimeState.timestampMs), this.normalViewState.orientation);
       normalSkyChanged = true;
       this.gestureStatus = '握拳复位';
     } else if (frame.gesture === HandGesture.SINGLE_HAND_TRANSFORM) {
       const update: NormalSkyGestureUpdate =
-        this.normalSkyGestureController.updateSingleHandTransform(
-          this.normalViewState, this.normalSkySize(), frame.transform);
-      if (update.changed) {
-        if (!this.handTransformActive) {
-          // 手部接管视口时只终止旧的触控动画，不能调用 clearNormalMotion，
-          // 否则会把刚建立的单掌事务连同控制器状态一起重置。
-          this.stopNormalInertia();
-          this.stopNormalFly();
-          this.handTransformActive = true;
-        }
-        // 三个轴由控制器合成为一个候选姿态；本帧只写一次视口并只安排一次场景更新。
-        this.applyNormalViewState(update.viewState);
-        normalSkyChanged = true;
-      }
+        this.normalSkyInteractionController.updateSingleHandTransform(
+          this.normalSkySize(), frame.transform);
+      normalSkyChanged = update.changed;
       this.gestureStatus = this.singleHandTransformStatus(update);
     } else if (result.hands.length > 0) {
       this.endSingleHandTransform();
@@ -3380,9 +2789,7 @@ struct Index {
       this.endSingleHandTransform();
       this.gestureStatus = '等待手部进入画面';
     }
-    if (normalSkyChanged) {
-      this.scheduleNormalSceneUpdate(true);
-    }
+    if (normalSkyChanged && frame.gesture === HandGesture.FIST_RESET) this.updateNormalScene();
   }
 
   private updateGesturePerformanceText(result: HandLandmarkAnalysisResult): void {
@@ -3404,12 +2811,7 @@ struct Index {
   }
 
   private endSingleHandTransform(): void {
-    const wasActive: boolean = this.handTransformActive;
-    this.handTransformActive = false;
-    this.normalSkyGestureController.endHandTransform();
-    if (wasActive) {
-      this.requestNormalSceneSettle();
-    }
+    this.normalSkyInteractionController.endSingleHandTransform();
   }
 
   private singleHandTransformStatus(update: NormalSkyGestureUpdate): string {
@@ -3429,91 +2831,7 @@ struct Index {
   }
 
   private async refreshLocation(): Promise<void> {
-    if (this.planningLocationBusy) return;
-    const requestGeneration: number = ++this.locationRequestGeneration;
-    const previousObserver: ObserverState | undefined = this.observer;
-    const previousLocationText: string = this.locationText;
-    const previousLocationSource: string = this.planningLocationSource;
-    const previousProvisional: boolean = this.planningLocationProvisional;
-    this.planningLocationBusy = true;
-    this.locationText = '正在定位';
-    this.planningLocationSource = '正在精确定位';
-    try {
-      const sequence: ObserverLocationSequence = await ObserverLocationService.begin();
-      if (requestGeneration !== this.locationRequestGeneration) return;
-      if (sequence.provisional !== undefined) {
-        this.applySystemPlanningLocation(sequence.provisional);
-        this.operationMessage = `已使用最近位置生成临时规划，正在后台提高精度`;
-        if (this.weatherForecast === undefined) this.refreshWeatherForecast();
-      }
-      const preciseResult: ObserverLocationResult = await sequence.precise;
-      if (requestGeneration !== this.locationRequestGeneration) return;
-      const previousLatitude: number | undefined =
-        this.observer === undefined ? undefined : this.observer.latitudeDegrees;
-      const previousLongitude: number | undefined =
-        this.observer === undefined ? undefined : this.observer.longitudeDegrees;
-      this.applySystemPlanningLocation(preciseResult);
-      this.operationMessage = `定位精度约 ±${preciseResult.accuracyMeters.toFixed(0)} 米`;
-      const weatherLocationChanged: boolean = previousLatitude === undefined || previousLongitude === undefined ||
-        Math.abs(previousLatitude - preciseResult.observer.latitudeDegrees) > 0.2 ||
-        Math.abs(previousLongitude - preciseResult.observer.longitudeDegrees) > 0.2;
-      if (weatherLocationChanged) {
-        this.weatherRequestGeneration++;
-        this.planningBusy = false;
-        this.weatherForecast = undefined;
-        this.weatherStatus = WeatherDataStatus.NOT_REQUESTED;
-      }
-      if (this.weatherForecast === undefined) this.refreshWeatherForecast();
-    } catch (error) {
-      if (requestGeneration !== this.locationRequestGeneration) return;
-      this.locationSynced = false;
-      if (previousObserver === undefined) {
-        if (this.observer === undefined) {
-          this.locationText = '定位不可用';
-          this.planningLocationSource = '等待手动地点';
-          this.planningLocationProvisional = false;
-          this.operationMessage = `定位失败：${error}`;
-          this.updateNormalScene();
-        } else {
-          this.operationMessage = `高精度定位失败，继续使用最近位置：${error}`;
-        }
-      } else {
-        this.observer = previousObserver;
-        this.locationText = previousLocationText;
-        this.planningLocationSource = previousLocationSource;
-        this.planningLocationProvisional = previousProvisional;
-        this.operationMessage = `系统定位失败，已保留${previousLocationSource}：${error}`;
-        this.updateNormalScene();
-        this.refreshPlanning();
-      }
-    } finally {
-      if (requestGeneration === this.locationRequestGeneration) {
-        this.planningLocationBusy = false;
-      }
-    }
-  }
-
-  /**
-   * 系统最近位置和高精度位置共用一条应用路径。这里只更新软件规划地点，
-   * locationSynced 始终保持 false，避免把 Pad 定位误认为已经同步到赤道仪。
-   */
-  private applySystemPlanningLocation(result: ObserverLocationResult): void {
-    this.observer = result.observer;
-    this.locationAccuracy = result.accuracyMeters;
-    this.locationSynced = false;
-    this.locationText =
-      `${result.observer.latitudeDegrees.toFixed(2)}, ${result.observer.longitudeDegrees.toFixed(2)}`;
-    this.manualLatitudeText = result.observer.latitudeDegrees.toFixed(5);
-    this.manualLongitudeText = result.observer.longitudeDegrees.toFixed(5);
-    this.planningLocationSource = result.source === ObserverLocationSource.LAST_KNOWN ?
-      '最近位置（精度校正中）' : '系统定位';
-    this.planningLocationProvisional = result.provisional;
-    this.getUIContext().animateTo(MotionTokens.standard(), () => {
-      this.planningLocationEditorOpen = false;
-    });
-    this.updateNormalScene();
-    this.updateProjectedTargets(true);
-    this.refreshPlanning();
+    await this.planningCoordinator.refreshLocation();
   }
 
   private handleHuaweiArFrame(snapshot: HuaweiArFrameSnapshot): void {
@@ -3775,16 +3093,6 @@ struct Index {
     this.operationMessage = result.message;
   }
 
-  /**
-   * 所有真实设备入口必须经过同一运行域检查。演练模式下即使 UI 状态误显示为可点击，
-   * 此处仍会阻断 TCP、HTTP、GOTO、同步、跟踪和快门链路。
-   */
-  private allowRealHardwareAction(actionName: string): boolean {
-    if (ObservationRunModePolicy.allowsHardwareAccess(this.observationRunMode)) return true;
-    this.reportDeviceOperation(`演练模式已阻止“${actionName}”；未访问任何真实设备`);
-    return false;
-  }
-
   private enterDigitalTwinMode(): void {
     if (this.simulationActive()) return;
     const entryState: SimulationEntryState = {
@@ -3804,16 +3112,11 @@ struct Index {
     this.clearMountPolling();
     this.clearGatewayPolling();
     this.clearTaskPolling();
-    this.captureRunGeneration++;
     this.observationRunMode = ObservationRunMode.SIMULATION;
     this.digitalTwinSnapshot = undefined;
     this.digitalTwinPlaying = false;
-    this.cameraPreflightResult = undefined;
-    this.resetMountUiState(ConnectionState.DISCONNECTED);
-    this.gatewayServiceConnection = ConnectionState.DISCONNECTED;
-    this.gatewayConnection = ConnectionState.DISCONNECTED;
-    this.gatewayUpdatedAtMs = 0;
-    this.gatewayServiceVersion = '';
+    this.taskSessionCoordinator.prepareForSimulation();
+    this.deviceConnectionCoordinator.resetAfterSimulation();
 
     const target: CelestialObject = this.selectedTarget();
     const targetSnapshot: TaskTargetSnapshot = {
@@ -3842,20 +3145,8 @@ struct Index {
     this.digitalTwinSourceText = '';
     this.observationRunMode = ObservationRunMode.REAL;
     // 演练产生的回零、同步、跟踪和连接证明不能带回真实运行域。
-    this.resetMountUiState(ConnectionState.DISCONNECTED);
-    this.gatewayServiceConnection = ConnectionState.DISCONNECTED;
-    this.gatewayConnection = ConnectionState.DISCONNECTED;
-    this.gatewayUpdatedAtMs = 0;
-    this.gatewayServiceVersion = '';
-    this.mountDetail = this.mountEndpointText();
-    this.gatewayDetail = this.gatewayEndpointText();
-    this.taskStatus = TaskStatus.PENDING;
-    this.taskProgress = 0;
-    this.completedFrames = 0;
-    this.taskStage = '等待创建';
-    this.activeTaskId = '';
-    this.taskStopRequested = false;
-    this.emergencyMessage = '';
+    this.deviceConnectionCoordinator.resetAfterSimulation();
+    this.taskSessionCoordinator.resetAfterSimulation();
     this.reportDeviceOperation('已退出演练模式；真实设备保持断开，需重新连接、自检、回零和同步');
   }
 
@@ -3919,44 +3210,12 @@ struct Index {
     this.digitalTwinPhaseText = snapshot.note;
     this.digitalTwinSourceText = snapshot.dataSource === ReplayAssetSource.REAL_CAPTURE_REPLAY ?
       '真实设备历史素材 · 非实时' : '模拟素材 · 非现场实拍';
-    this.mountConnection = snapshot.mount.connection;
-    this.gatewayServiceConnection = ConnectionState.SIMULATED;
-    this.gatewayConnection = snapshot.camera.connection;
-    this.mountHomed = snapshot.mount.homed;
-    this.mountCoordinatesTopocentric = snapshot.phase !== DigitalTwinPhase.DEVICE_DISCOVERY;
-    this.locationSynced = snapshot.phase !== DigitalTwinPhase.DEVICE_DISCOVERY &&
-      snapshot.phase !== DigitalTwinPhase.CAMERA_PREFLIGHT &&
-      snapshot.phase !== DigitalTwinPhase.GOTO;
-    this.tracking = snapshot.mount.trackingMode !== TrackingMode.STOPPED &&
-      snapshot.mount.trackingMode !== TrackingMode.UNKNOWN;
-    this.mountSlewing = snapshot.mount.slewing;
-    this.mountRaHours = snapshot.mount.rightAscensionHours;
-    this.mountDecDegrees = snapshot.mount.declinationDegrees;
-    this.mountUpdatedAtMs = snapshot.mount.updatedAtMs;
-    this.gatewayUpdatedAtMs = snapshot.camera.updatedAtMs;
-    this.mountDetail = '数字孪生脚本 · 未连接 OnStepX';
-    this.gatewayDetail = `${snapshot.camera.cameraModel} · 未访问 Linux 网关`;
-    this.taskProgress = snapshot.session.progressPercent;
-    this.completedFrames = snapshot.session.completedFrames;
-    this.taskStage = snapshot.session.statusDetail;
-    this.activeTaskId = snapshot.session.id;
-    this.taskStatus = this.digitalTwinTaskStatus(snapshot.session.status);
-    this.deviceOperationMessage = `${snapshot.note}；${snapshot.warning}`;
-    this.operationMessage = this.deviceOperationMessage;
+    this.deviceConnectionCoordinator.applySimulationSnapshot(snapshot);
+    this.taskSessionCoordinator.applySimulationSnapshot(snapshot.session);
     if (snapshot.phase === DigitalTwinPhase.COMPLETE ||
       snapshot.phase === DigitalTwinPhase.STOPPED) {
       this.digitalTwinPlaying = false;
     }
-  }
-
-  private digitalTwinTaskStatus(status: SessionStatus): TaskStatus {
-    if (status === SessionStatus.SUCCEEDED) return TaskStatus.SUCCEEDED;
-    if (status === SessionStatus.FAILED || status === SessionStatus.INTERRUPTED) {
-      return TaskStatus.FAILED;
-    }
-    if (status === SessionStatus.CANCELLED) return TaskStatus.CANCELLED;
-    if (status === SessionStatus.PREPARING) return TaskStatus.PENDING;
-    return TaskStatus.RUNNING;
   }
 
   /**
@@ -3964,54 +3223,19 @@ struct Index {
    * 因此应用重启后不会因为地址恢复而改变赤道仪或相机状态。
    */
   private async initializeDeviceConnectionSettings(): Promise<void> {
-    if (this.deviceConnectionSettingsStore !== undefined || this.deviceConnectionSettingsLoading) return;
-    this.deviceConnectionSettingsLoading = true;
-    try {
-      const context: common.Context | undefined = this.getUIContext().getHostContext();
-      if (context === undefined) throw new Error('无法取得设备地址存储上下文');
-      const store: DeviceConnectionSettingsStore = new DeviceConnectionSettingsStore(context);
-      const settings: DeviceConnectionSettings = await store.initialize();
-      this.deviceConnectionSettingsStore = store;
-      this.applyDeviceConnectionSettings(settings);
-    } catch (error) {
-      // 存储不可用不能影响离线星图；继续使用 StarScope 默认地址并把原因放入设备页反馈。
-      this.reportDeviceOperation(`设备地址存储不可用，已使用默认地址：${error}`);
-    } finally {
-      this.deviceConnectionSettingsLoading = false;
-    }
+    await this.deviceConnectionCoordinator.initialize(this.getUIContext().getHostContext());
   }
 
   private connectionSettingsLocked(): boolean {
-    if (this.simulationActive()) return true;
-    const mountBusy: boolean = this.mountConnection === ConnectionState.CONNECTED ||
-      this.mountConnection === ConnectionState.CONNECTING;
-    const gatewayBusy: boolean = this.gatewayServiceConnection === ConnectionState.CONNECTED ||
-      this.gatewayServiceConnection === ConnectionState.CONNECTING;
-    const taskActive: boolean = this.activeTaskSession !== undefined &&
-      !TaskSessionStore.isTerminal(this.activeTaskSession.status);
-    return mountBusy || gatewayBusy || this.operationBusy || taskActive;
+    return this.deviceConnectionCoordinator.connectionSettingsLocked();
   }
 
   private toggleConnectionSettings(): void {
-    if (this.connectionSettingsLocked()) {
-      this.reportDeviceOperation('请先断开设备并结束活动会话，再修改网络地址');
-      return;
-    }
-    this.connectionSettingsOpen = !this.connectionSettingsOpen;
+    this.deviceConnectionCoordinator.toggleConnectionSettings();
   }
 
   private restoreDeviceConnectionDefaults(): void {
-    if (this.connectionSettingsLocked()) {
-      this.reportDeviceOperation('设备连接中，不能修改网络地址');
-      return;
-    }
-    const defaults: DeviceConnectionSettings = DeviceConnectionSettingsStore.defaults();
-    // 恢复默认只回填输入框；再次点击“保存并应用”前，当前现场连接地址不会改变。
-    this.mountHostInput = defaults.mountHost;
-    this.mountPortInput = defaults.mountPort.toString();
-    this.gatewayHostInput = defaults.gatewayHost;
-    this.gatewayPortInput = defaults.gatewayPort.toString();
-    this.reportDeviceOperation('已回填 StarScope 默认地址；保存后才会应用');
+    this.deviceConnectionCoordinator.restoreDefaults();
   }
 
   /**
@@ -4019,47 +3243,12 @@ struct Index {
    * 短暂存在，不写入 @State、不记录日志，也不会因为扫码成功而自动连接任何设备。
    */
   private async scanDevicePairingCode(): Promise<void> {
-    if (!this.allowRealHardwareAction('扫描并应用真实设备配置')) return;
-    if (this.connectionSettingsLocked()) {
-      this.reportDeviceOperation('请先断开设备并结束活动会话，再扫描设备码');
-      return;
-    }
-    if (!this.harmonyFeatureSnapshot.scanKit.available) {
-      this.reportDeviceOperation('当前设备不支持 Scan Kit，请使用手动地址配置');
-      return;
-    }
-    if (this.pairingBusy) return;
-    const context: common.Context | undefined = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.reportDeviceOperation('无法取得扫码页面上下文，请使用手动地址配置');
-      return;
-    }
-    this.pairingBusy = true;
-    try {
-      const scanResult: DevicePairingScanResult = await this.devicePairingScanner.scan(context);
-      if (scanResult.state !== DevicePairingScanState.SUCCESS) {
-        if (scanResult.message.length > 0) {
-          this.reportDeviceOperation(scanResult.message);
-        }
-        return;
-      }
-      const validation: DevicePairingValidationResult = DevicePairingService.validateCode(
-        scanResult.originalValue, this.deviceConnectionSettings, Date.now());
-      if (!validation.success || validation.preview === undefined) {
-        this.pairingPreview = undefined;
-        this.reportDeviceOperation(`设备码未通过安全校验：${validation.message}`);
-        return;
-      }
-      this.pairingPreview = validation.preview;
-      this.reportDeviceOperation('设备码校验通过；确认保存前不会修改地址或连接硬件');
-    } finally {
-      this.pairingBusy = false;
-    }
+    await this.deviceConnectionCoordinator.scanPairingCode(
+      this.getUIContext().getHostContext(), this.harmonyFeatureSnapshot.scanKit.available);
   }
 
   private cancelDevicePairing(): void {
-    this.pairingPreview = undefined;
-    this.reportDeviceOperation('已取消设备码导入，当前连接配置保持不变');
+    this.deviceConnectionCoordinator.cancelPairing();
   }
 
   /**
@@ -4067,1222 +3256,173 @@ struct Index {
    * “连接并自检/检测网关”，从而保证扫码不会触发 GOTO、同步、跟踪或拍摄。
    */
   private async confirmDevicePairing(): Promise<void> {
-    if (!this.allowRealHardwareAction('保存真实设备配置')) return;
-    const preview: DevicePairingPreview | undefined = this.pairingPreview;
-    if (preview === undefined || this.pairingBusy) return;
-    if (this.connectionSettingsLocked()) {
-      this.reportDeviceOperation('设备连接或会话进行中，不能应用扫码配置');
-      return;
-    }
-    this.pairingBusy = true;
-    try {
-      if (this.deviceConnectionSettingsStore === undefined) {
-        await this.initializeDeviceConnectionSettings();
-      }
-      const store: DeviceConnectionSettingsStore | undefined = this.deviceConnectionSettingsStore;
-      if (store === undefined) {
-        throw new Error('设备地址存储尚未准备好，请稍后重试');
-      }
-      const settings: DeviceConnectionSettings = new DeviceConnectionSettings(
-        preview.configuration.mountHost,
-        preview.configuration.mountPort,
-        preview.configuration.gatewayHost,
-        preview.configuration.gatewayPort);
-      await store.save(settings);
-      this.applyDeviceConnectionSettings(settings);
-      this.pairingPreview = undefined;
-      this.connectionSettingsOpen = false;
-      this.reportDeviceOperation(
-        `已保存 ${preview.deviceName} 配置；请手动执行连接检测`);
-    } catch (error) {
-      // 保留预览以便用户重试，存储失败时 Store 仍保持上一份完整配置。
-      this.reportDeviceOperation(`扫码配置未保存：${error}`);
-    } finally {
-      this.pairingBusy = false;
-    }
+    await this.deviceConnectionCoordinator.confirmPairing(this.getUIContext().getHostContext());
   }
 
   private async saveDeviceConnectionSettings(): Promise<void> {
-    if (!this.allowRealHardwareAction('保存真实设备地址')) return;
-    if (this.connectionSettingsLocked()) {
-      this.reportDeviceOperation('设备连接中，不能修改网络地址');
-      return;
-    }
-    this.operationBusy = true;
-    try {
-      const settings: DeviceConnectionSettings = DeviceConnectionSettingsStore.createFromText(
-        this.mountHostInput, this.mountPortInput, this.gatewayHostInput, this.gatewayPortInput);
-      if (this.deviceConnectionSettingsStore === undefined) {
-        await this.initializeDeviceConnectionSettings();
-      }
-      const store: DeviceConnectionSettingsStore | undefined = this.deviceConnectionSettingsStore;
-      if (store === undefined) throw new Error('设备地址存储尚未准备好，请稍后重试');
-      await store.save(settings);
-      this.applyDeviceConnectionSettings(settings);
-      this.connectionSettingsOpen = false;
-      this.reportDeviceOperation(`已应用赤道仪 ${this.mountEndpointText()}，网关 ${this.gatewayEndpointText()}；请手动执行连接检测`);
-    } catch (error) {
-      this.reportDeviceOperation(`设备地址未保存：${error}`);
-    } finally {
-      this.operationBusy = false;
-    }
-  }
-
-  private applyDeviceConnectionSettings(settings: DeviceConnectionSettings): void {
-    this.deviceConnectionSettings = DeviceConnectionSettingsStore.copy(settings);
-    this.mountHostInput = this.deviceConnectionSettings.mountHost;
-    this.mountPortInput = this.deviceConnectionSettings.mountPort.toString();
-    this.gatewayHostInput = this.deviceConnectionSettings.gatewayHost;
-    this.gatewayPortInput = this.deviceConnectionSettings.gatewayPort.toString();
-    this.mountDetail = this.mountEndpointText();
-    this.gatewayDetail = this.gatewayEndpointText();
-    const gatewayEndpoint: GatewayEndpointConfig = {
-      baseUrl: `http://${this.deviceConnectionSettings.gatewayHost}:${this.deviceConnectionSettings.gatewayPort}`,
-      requestTimeoutMs: 5000,
-      readTimeoutMs: 30000
-    };
-    this.gatewayClient.setEndpoint(gatewayEndpoint);
-  }
-
-  private mountEndpointText(): string {
-    return `${this.deviceConnectionSettings.mountHost}:${this.deviceConnectionSettings.mountPort}`;
-  }
-
-  private gatewayEndpointText(): string {
-    return `${this.deviceConnectionSettings.gatewayHost}:${this.deviceConnectionSettings.gatewayPort}`;
+    await this.deviceConnectionCoordinator.saveSettings(this.getUIContext().getHostContext());
   }
 
   private async toggleMountConnection(): Promise<void> {
-    if (!this.allowRealHardwareAction('连接赤道仪')) return;
-    if (this.operationBusy) {
-      return;
-    }
-    this.operationBusy = true;
-    this.emergencyMessage = '';
-    try {
-      if (this.mountConnection === ConnectionState.CONNECTED) {
-        await this.mountClient.disconnect();
-        this.clearMountPolling();
-        this.resetMountUiState(ConnectionState.DISCONNECTED);
-        this.reportDeviceOperation('赤道仪已断开');
-      } else {
-        this.mountConnection = ConnectionState.CONNECTING;
-        this.reportDeviceOperation(`正在连接 ${this.mountEndpointText()} 并执行坐标模式自检`);
-        await this.mountClient.connect(this.deviceConnectionSettings.mountHost,
-          this.deviceConnectionSettings.mountPort);
-        this.mountCoordinatesTopocentric = this.mountClient.isCoordinateModeCompatible();
-        const state: MountState = await this.mountClient.refreshState();
-        this.applyMountState(state);
-        this.startMountPolling();
-        this.reportDeviceOperation(this.mountCoordinatesTopocentric ?
-          'OnStepX 已连接并确认 TOPOCENTRIC(1)；自动运动前请先回零' :
-          `OnStepX 已连接，但 :GXEE# 返回 ${this.mountClient.getCoordinateModeResponse() || '空值'}；GOTO/SYNC 已锁定`);
-      }
-    } catch (error) {
-      this.clearMountPolling();
-      await this.mountClient.disconnect();
-      this.resetMountUiState(ConnectionState.ERROR);
-      this.reportDeviceOperation(`赤道仪连接失败：${error}`);
-    } finally {
-      this.operationBusy = false;
-    }
+    this.taskSessionCoordinator.clearEmergencyMessage();
+    await this.deviceConnectionCoordinator.toggleMountConnection();
   }
 
   private async toggleGatewayConnection(): Promise<void> {
-    if (!this.allowRealHardwareAction('连接相机网关')) return;
-    if (this.operationBusy) {
-      return;
-    }
-    if (this.gatewayServiceConnection === ConnectionState.CONNECTED) {
-      this.clearGatewayPolling();
-      this.gatewayServiceConnection = ConnectionState.DISCONNECTED;
-      this.gatewayConnection = ConnectionState.DISCONNECTED;
-      this.cameraCapabilities = undefined;
-      this.gatewayDetail = this.gatewayEndpointText();
-      this.gatewayServiceVersion = '';
-      this.gatewayUpdatedAtMs = 0;
-      this.reportDeviceOperation('已停止相机网关与 EOS R7 状态检测');
-      return;
-    }
-    this.operationBusy = true;
-    this.gatewayServiceConnection = ConnectionState.CONNECTING;
-    this.gatewayConnection = ConnectionState.DISCONNECTED;
-    this.reportDeviceOperation(`正在检测 ${this.gatewayEndpointText()} 相机网关`);
-    try {
-      const health: GatewayHealth = await this.gatewayClient.health();
-      if (!health.online) {
-        throw new Error('网关健康检查未通过');
-      }
-      this.gatewayServiceConnection = ConnectionState.CONNECTED;
-      this.gatewayServiceVersion = health.serviceVersion;
-      const cameraState: CameraState = await this.gatewayClient.cameraStatus();
-      this.applyGatewayCameraState(cameraState);
-      if (cameraState.connection === ConnectionState.CONNECTED ||
-        cameraState.connection === ConnectionState.SIMULATED) {
-        this.cameraCapabilities = await this.gatewayClient.cameraCapabilities();
-      } else {
-        this.cameraCapabilities = undefined;
-      }
-      this.startGatewayPolling();
-      if (cameraState.connection === ConnectionState.SIMULATED) {
-        this.reportDeviceOperation('网关在线，但正在使用模拟相机；真实拍摄保持禁用');
-      } else if (cameraState.connection === ConnectionState.CONNECTED) {
-        this.reportDeviceOperation('相机网关在线并检测到真实 EOS R7');
-      } else {
-        this.reportDeviceOperation('相机网关在线，但尚未检测到 EOS R7 USB 连接');
-      }
-    } catch (error) {
-      this.clearGatewayPolling();
-      this.gatewayServiceConnection = ConnectionState.ERROR;
-      this.gatewayConnection = ConnectionState.DISCONNECTED;
-      this.cameraCapabilities = undefined;
-      this.gatewayDetail = this.gatewayEndpointText();
-      this.gatewayServiceVersion = '';
-      this.gatewayUpdatedAtMs = 0;
-      this.reportDeviceOperation(`相机网关检测失败：${error}`);
-    } finally {
-      this.operationBusy = false;
-    }
+    await this.deviceConnectionCoordinator.toggleGatewayConnection();
   }
 
   private startMountPolling(): void {
-    if (!ObservationRunModePolicy.allowsHardwareAccess(this.observationRunMode)) return;
-    this.clearMountPolling();
-    this.mountPollTimer = setInterval(() => {
-      this.pollMountState();
-    }, 2000);
+    this.deviceConnectionCoordinator.startPolling();
   }
 
   private clearMountPolling(): void {
-    if (this.mountPollTimer >= 0) {
-      clearInterval(this.mountPollTimer);
-      this.mountPollTimer = -1;
-    }
-  }
-
-  private async pollMountState(): Promise<void> {
-    if (!ObservationRunModePolicy.allowsHardwareAccess(this.observationRunMode)) return;
-    if (this.mountConnection !== ConnectionState.CONNECTED) {
-      return;
-    }
-    try {
-      this.applyMountState(await this.mountClient.refreshState());
-    } catch (error) {
-      this.clearMountPolling();
-      await this.mountClient.disconnect();
-      this.resetMountUiState(ConnectionState.ERROR);
-      this.reportDeviceOperation(`赤道仪连接已中断，安全状态已撤销：${error}`);
-    }
-  }
-
-  private applyMountState(state: MountState): void {
-    this.mountConnection = state.connection;
-    this.mountRaHours = state.rightAscensionHours;
-    this.mountDecDegrees = state.declinationDegrees;
-    this.mountSlewing = state.slewing;
-    this.mountUpdatedAtMs = state.updatedAtMs;
-    // :GU# 的 H 只表示“当前正在机械零位”。一旦可靠见到 H，本次连接周期内保留回零证明。
-    if (state.homed) {
-      this.mountHomed = true;
-    }
-    this.tracking = state.trackingMode !== TrackingMode.STOPPED &&
-      state.trackingMode !== TrackingMode.UNKNOWN;
+    this.deviceConnectionCoordinator.stopPolling();
   }
 
   private startGatewayPolling(): void {
-    if (!ObservationRunModePolicy.allowsHardwareAccess(this.observationRunMode)) return;
-    this.clearGatewayPolling();
-    this.gatewayPollTimer = setInterval(() => {
-      this.pollGatewayState();
-    }, 3000);
+    this.deviceConnectionCoordinator.startPolling();
   }
 
   private clearGatewayPolling(): void {
-    if (this.gatewayPollTimer >= 0) {
-      clearInterval(this.gatewayPollTimer);
-      this.gatewayPollTimer = -1;
-    }
-  }
-
-  private async pollGatewayState(): Promise<void> {
-    if (!ObservationRunModePolicy.allowsHardwareAccess(this.observationRunMode)) return;
-    if (this.gatewayServiceConnection !== ConnectionState.CONNECTED) return;
-    try {
-      const previousConnection: ConnectionState = this.gatewayConnection;
-      const cameraState: CameraState = await this.gatewayClient.cameraStatus();
-      this.applyGatewayCameraState(cameraState);
-      if (this.cameraCapabilities === undefined &&
-        (cameraState.connection === ConnectionState.CONNECTED ||
-          cameraState.connection === ConnectionState.SIMULATED)) {
-        this.cameraCapabilities = await this.gatewayClient.cameraCapabilities();
-      }
-      if (previousConnection !== cameraState.connection) {
-        if (cameraState.connection === ConnectionState.CONNECTED) {
-          this.reportDeviceOperation('已检测到真实 EOS R7，拍摄功能可以进行安全检查');
-        } else if (cameraState.connection === ConnectionState.SIMULATED) {
-          this.reportDeviceOperation('检测到模拟相机，真实拍摄保持禁用');
-        } else {
-          this.cameraCapabilities = undefined;
-          this.reportDeviceOperation('EOS R7 USB 已断开，新的拍摄任务已禁用');
-        }
-      }
-    } catch (error) {
-      this.clearGatewayPolling();
-      this.gatewayServiceConnection = ConnectionState.ERROR;
-      this.gatewayConnection = ConnectionState.DISCONNECTED;
-      this.cameraCapabilities = undefined;
-      this.gatewayDetail = this.gatewayEndpointText();
-      this.gatewayServiceVersion = '';
-      this.gatewayUpdatedAtMs = 0;
-      this.reportDeviceOperation(`相机网关连接已中断：${error}`);
-    }
-  }
-
-  private applyGatewayCameraState(state: CameraState): void {
-    this.gatewayConnection = state.connection;
-    this.gatewayUpdatedAtMs = state.updatedAtMs;
-    const serviceLabel: string = this.gatewayServiceVersion.length > 0 ?
-      this.gatewayServiceVersion : 'StarFinding Gateway';
-    const deviceDetail: string = state.cameraModel.length > 0 ?
-      `${state.cameraModel} · ${serviceLabel}` : serviceLabel;
-    // 保留实际网关地址，方便 Windows/安卓热点下现场排障，不能只显示相机型号而隐藏连接目标。
-    this.gatewayDetail = `${this.gatewayEndpointText()} · ${deviceDetail}`;
-  }
-
-  private resetMountUiState(connection: ConnectionState): void {
-    this.mountConnection = connection;
-    this.mountHomed = false;
-    this.mountCoordinatesTopocentric = false;
-    this.locationSynced = false;
-    this.tracking = false;
-    this.mountSlewing = false;
-    this.mountRaHours = 0;
-    this.mountDecDegrees = 0;
-    this.mountUpdatedAtMs = 0;
+    this.deviceConnectionCoordinator.stopPolling();
   }
 
   private reportDeviceOperation(message: string): void {
-    this.deviceOperationMessage = message;
-    this.operationMessage = message;
+    this.deviceConnectionCoordinator.reportExternalMessage(message);
   }
 
   private async homeMount(): Promise<void> {
-    if (!this.allowRealHardwareAction('赤道仪回零')) return;
-    if (this.operationBusy) return;
-    if (this.mountConnection !== ConnectionState.CONNECTED || !this.mountCoordinatesTopocentric) {
-      this.reportDeviceOperation('请先连接赤道仪并通过 TOPOCENTRIC 坐标模式自检');
-      return;
-    }
-    this.operationBusy = true;
-    this.mountHomed = false;
-    try {
-      await this.mountClient.home();
-      this.reportDeviceOperation('两轴正在寻找常闭原点开关；完成后状态将自动更新');
-    } catch (error) {
-      this.reportDeviceOperation(`回零失败：${error}`);
-    } finally {
-      this.operationBusy = false;
-    }
+    await this.deviceConnectionCoordinator.homeMount();
   }
 
   private async syncObserverToMount(): Promise<void> {
-    if (!this.allowRealHardwareAction('同步地点和时间')) return;
-    if (this.operationBusy || this.observer === undefined) return;
-    if (this.mountConnection !== ConnectionState.CONNECTED || !this.mountCoordinatesTopocentric) {
-      this.reportDeviceOperation('赤道仪尚未完成连接自检，不能同步地点和时间');
-      return;
-    }
-    if (this.simulatedDeviceTimeBlocked()) {
-      this.reportDeviceOperation('模拟时间只用于浏览和规划，已阻止同步设备时间');
-      return;
-    }
-    this.operationBusy = true;
-    try {
-      const current: ObserverState = {
-        latitudeDegrees: this.observer.latitudeDegrees,
-        longitudeDegrees: this.observer.longitudeDegrees,
-        elevationMeters: this.observer.elevationMeters,
-        timestampMs: Date.now()
-      };
-      const utcFromLocalOffsetHours: number = new Date().getTimezoneOffset() / 60.0;
-      await this.mountClient.setObserver(current, utcFromLocalOffsetHours);
-      this.locationSynced = true;
-      this.reportDeviceOperation('系统定位、本机日期和时间已同步到 OnStepX');
-    } catch (error) {
-      this.locationSynced = false;
-      this.reportDeviceOperation(`位置时间同步失败：${error}`);
-    } finally {
-      this.operationBusy = false;
-    }
+    await this.deviceConnectionCoordinator.syncObserver(
+      this.observer, this.simulatedDeviceTimeBlocked());
   }
 
   private async toggleTracking(): Promise<void> {
-    if (!this.allowRealHardwareAction('控制恒星时跟踪')) return;
-    if (this.operationBusy) return;
-    if (this.mountConnection !== ConnectionState.CONNECTED || !this.mountCoordinatesTopocentric ||
-      !this.mountHomed || !this.locationSynced) {
-      this.reportDeviceOperation('完成连接自检、两轴回零和地点时间同步后才能控制跟踪');
-      return;
-    }
-    this.operationBusy = true;
-    try {
-      if (this.tracking) {
-        await this.mountClient.stopTracking();
-        this.reportDeviceOperation('恒星时跟踪已停止');
-      } else {
-        await this.mountClient.startTracking(TrackingMode.SIDEREAL);
-        this.reportDeviceOperation('恒星时跟踪已启动');
-      }
-      await this.pollMountState();
-    } catch (error) {
-      this.reportDeviceOperation(`跟踪控制失败：${error}`);
-    } finally {
-      this.operationBusy = false;
-    }
+    await this.deviceConnectionCoordinator.toggleTracking();
   }
 
   private async parkMount(): Promise<void> {
-    if (!this.allowRealHardwareAction('停放赤道仪')) return;
-    if (this.operationBusy) return;
-    if (this.mountConnection !== ConnectionState.CONNECTED || !this.mountHomed) {
-      this.reportDeviceOperation('赤道仪连接并完成回零后才能执行停放');
-      return;
-    }
-    this.operationBusy = true;
-    try {
-      await this.mountClient.park();
-      this.tracking = false;
-      this.reportDeviceOperation('赤道仪正在停放，请观察机械运动和物理限位');
-    } catch (error) {
-      this.reportDeviceOperation(`停放失败：${error}`);
-    } finally {
-      this.operationBusy = false;
-    }
+    await this.deviceConnectionCoordinator.parkMount();
   }
 
-  private buildCapturePlan(): CapturePlan {
-    const mode: CaptureMode = this.captureMode === 2 ? CaptureMode.TIMELAPSE :
-      (this.captureMode === 1 ? CaptureMode.SMART_LONG_EXPOSURE : CaptureMode.OBSERVE_ONLY);
-    const warnings: string[] = [];
-    if (!this.selectedTarget().recommendedFor18mm) {
-      warnings.push('18mm 下目标不会成为清晰主体，仅适合作为环境星野的一部分。');
-    }
-    const horizontal: HorizontalCoordinate | undefined = this.selectedHorizontal();
-    if (horizontal !== undefined && horizontal.altitudeDegrees < 20.0) {
-      warnings.push('目标高度低于 20°，城市光污染和大气消光会明显增加。');
-    }
-    return {
-      id: `plan-${Date.now()}-${this.selectedTargetId}`,
-      mode: mode,
-      targetId: this.selectedTargetId,
-      targetName: this.selectedTarget().nameZh,
-      exposureSeconds: mode === CaptureMode.OBSERVE_ONLY ? 0 : this.exposureSeconds,
-      frameCount: mode === CaptureMode.OBSERVE_ONLY ? 0 : this.frameCount,
-      intervalSeconds: mode === CaptureMode.OBSERVE_ONLY ? 0 : this.intervalSeconds,
-      iso: mode === CaptureMode.OBSERVE_ONLY ? 0 : this.iso,
-      aperture: 4.0,
-      imageFormat: this.cameraCapabilities !== undefined && !this.cameraCapabilities.rawSupported ?
-        ImageFormat.JPEG : ImageFormat.RAW_JPEG,
-      outputFps: 25,
-      enablePlateSolve: mode === CaptureMode.SMART_LONG_EXPOSURE,
-      enableDriftCorrection: mode === CaptureMode.SMART_LONG_EXPOSURE,
-      enableLocalStack: mode === CaptureMode.SMART_LONG_EXPOSURE,
-      enableCloudEnhancement: mode === CaptureMode.SMART_LONG_EXPOSURE,
-      recommendationReason: '城市环境采用短子曝光；18mm 广角优先记录大尺度星野。',
-      warnings: warnings
-    };
+  /** 将连接协调器快照一次性映射到 ArkUI，避免页面拼装互相矛盾的安全状态。 */
+  private applyDeviceConnectionCoordinatorState(state: DeviceConnectionCoordinatorState): void {
+    this.mountConnection = state.mountConnection;
+    this.gatewayServiceConnection = state.gatewayServiceConnection;
+    this.gatewayConnection = state.gatewayConnection;
+    this.mountHomed = state.mountHomed;
+    this.mountCoordinatesTopocentric = state.mountCoordinatesTopocentric;
+    this.locationSynced = state.locationSynced;
+    this.tracking = state.tracking;
+    this.deviceOperationBusy = state.operationBusy;
+    this.mountRaHours = state.mountRaHours;
+    this.mountDecDegrees = state.mountDecDegrees;
+    this.mountSlewing = state.mountSlewing;
+    this.mountUpdatedAtMs = state.mountUpdatedAtMs;
+    this.gatewayUpdatedAtMs = state.gatewayUpdatedAtMs;
+    this.mountDetail = state.mountDetail;
+    this.gatewayDetail = state.gatewayDetail;
+    this.connectionSettingsOpen = state.connectionSettingsOpen;
+    this.mountHostInput = state.mountHostInput;
+    this.mountPortInput = state.mountPortInput;
+    this.gatewayHostInput = state.gatewayHostInput;
+    this.gatewayPortInput = state.gatewayPortInput;
+    this.pairingBusy = state.pairingBusy;
+    this.pairingPreview = state.pairingPreview;
+    this.gatewayServiceVersion = state.gatewayServiceVersion;
+    this.deviceOperationMessage = state.deviceOperationMessage;
+    this.refreshCombinedOperationBusy();
   }
 
   private async initializeTaskSessions(): Promise<void> {
-    if (this.taskStoreReady || this.taskSessionStore !== undefined) return;
-    try {
-      const context: common.Context | undefined = this.getUIContext().getHostContext();
-      if (context === undefined) throw new Error('无法取得任务会话存储上下文');
-      const store: TaskSessionStore = new TaskSessionStore(context);
-      this.taskSessionStore = store;
-      const snapshot: TaskSessionStoreSnapshot = await store.initialize();
-      this.applyTaskStoreSnapshot(snapshot);
-      this.taskStoreReady = true;
-      if (this.activeTaskSession !== undefined) {
-        const interrupted: TaskSession = TaskSessionStore.copySession(this.activeTaskSession);
-        interrupted.status = SessionStatus.INTERRUPTED;
-        interrupted.statusDetail = '应用重新启动，仅恢复记录并对账；未发送设备指令';
-        interrupted.updatedAtMs = Date.now();
-        await store.saveActive(interrupted);
-        this.activeTaskSession = interrupted;
-        await this.refreshActiveTaskSession();
-      }
-    } catch (error) {
-      this.taskStoreReady = false;
-      this.taskStoreWarning = `任务会话存储不可用：${error}`;
-    }
-  }
-
-  private applyTaskStoreSnapshot(snapshot: TaskSessionStoreSnapshot): void {
-    this.activeTaskSession = snapshot.activeSession === undefined ? undefined :
-      TaskSessionStore.copySession(snapshot.activeSession);
-    const history: TaskSession[] = [];
-    for (let index: number = 0; index < snapshot.history.length; index++) {
-      history.push(TaskSessionStore.copySession(snapshot.history[index]));
-    }
-    this.taskHistory = history;
-    this.taskStoreWarning = snapshot.warning;
-    if (this.activeTaskSession !== undefined) this.applyLegacyTaskState(this.activeTaskSession);
-  }
-
-  private createTaskSession(plan: CapturePlan, target: CelestialObject): TaskSession {
-    const now: number = Date.now();
-    const targetSnapshot: TaskTargetSnapshot = {
-      id: target.id,
-      name: target.nameZh,
-      designation: target.designation,
-      type: target.type,
-      coordinate: target.coordinate,
-      precision: target.precision,
-      gotoAllowed: target.gotoAllowed
-    };
-    const kind: SessionKind = plan.mode === CaptureMode.OBSERVE_ONLY ? SessionKind.OBSERVATION :
-      (plan.mode === CaptureMode.SMART_LONG_EXPOSURE ? SessionKind.SMART_LONG_EXPOSURE :
-        SessionKind.TIMELAPSE);
-    return {
-      id: `session-${now}-${target.id}`,
-      kind: kind,
-      status: SessionStatus.PREPARING,
-      stage: WorkflowStage.SAFETY_CHECK,
-      progressPercent: 1,
-      completedFrames: 0,
-      plan: plan,
-      target: targetSnapshot,
-      checkpoint: {
-        stage: WorkflowStage.SAFETY_CHECK,
-        stepState: WorkflowStepState.ACTIVE,
-        childKind: GatewaySubtaskKind.NONE,
-        operationKey: '',
-        childTaskId: '',
-        requestStartedAtMs: now,
-        responseReceivedAtMs: 0,
-        requiresManualContinue: false,
-        detail: '正在重新检查真实设备安全条件'
-      },
-      gatewayTaskIds: [],
-      jpegFileIds: [],
-      rawFileIds: [],
-      plateSolveCount: 0,
-      correctionCount: 0,
-      products: [],
-      warnings: plan.warnings.slice(),
-      statusDetail: '正在重新检查真实设备安全条件',
-      errorMessage: '',
-      createdAtMs: now,
-      startedAtMs: now,
-      updatedAtMs: now,
-      completedAtMs: 0
-    };
-  }
-
-  private async saveActiveTaskSession(session: TaskSession): Promise<void> {
-    const store: TaskSessionStore | undefined = this.taskSessionStore;
-    if (store === undefined) throw new Error('任务会话存储尚未初始化');
-    await store.saveActive(session);
-    this.activeTaskSession = TaskSessionStore.copySession(session);
-    this.applyLegacyTaskState(session);
-  }
-
-  private async archiveTaskSession(session: TaskSession): Promise<void> {
-    const store: TaskSessionStore | undefined = this.taskSessionStore;
-    if (store === undefined) throw new Error('任务会话存储尚未初始化');
-    await store.archive(session);
-    const snapshot: TaskSessionStoreSnapshot = store.getSnapshot();
-    this.applyTaskStoreSnapshot(snapshot);
-    this.applyLegacyTaskState(session);
-    this.taskStopRequested = false;
-    this.clearTaskPolling();
-  }
-
-  private applyLegacyTaskState(session: TaskSession): void {
-    if (session.status === SessionStatus.SUCCEEDED) this.taskStatus = TaskStatus.SUCCEEDED;
-    else if (session.status === SessionStatus.FAILED) this.taskStatus = TaskStatus.FAILED;
-    else if (session.status === SessionStatus.CANCELLED) this.taskStatus = TaskStatus.CANCELLED;
-    else if (session.status === SessionStatus.PREPARING || session.status === SessionStatus.RUNNING) {
-      this.taskStatus = TaskStatus.RUNNING;
-    } else {
-      this.taskStatus = TaskStatus.PENDING;
-    }
-    this.taskProgress = session.progressPercent;
-    this.completedFrames = session.completedFrames;
-    this.taskStage = session.statusDetail;
-    this.activeTaskId = session.checkpoint.childTaskId;
-    this.plateSolveCount = session.plateSolveCount;
-    this.correctionCount = session.correctionCount;
-    this.workflowWarningText = session.warnings.join('；');
-    this.applySessionProducts(session.products);
-  }
-
-  private applySessionProducts(products: CaptureProduct[]): void {
-    for (let index: number = 0; index < products.length; index++) {
-      const product: CaptureProduct = products[index];
-      if (product.kind === 'stack') this.stackFileUrl = product.downloadUrl;
-      if (product.kind === 'timelapse') this.timelapseFileUrl = product.downloadUrl;
-      if (product.kind === 'ai') this.aiFileUrl = product.downloadUrl;
-    }
-  }
-
-  private async updateSessionStage(sessionId: string, stage: WorkflowStage, state: WorkflowStepState,
-    detail: string, status: SessionStatus, progressPercent: number): Promise<void> {
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (active === undefined || active.id !== sessionId) throw new Error('活动会话已变化');
-    const updated: TaskSession = TaskSessionStore.copySession(active);
-    updated.stage = stage;
-    updated.status = status;
-    updated.progressPercent = progressPercent;
-    updated.statusDetail = detail;
-    updated.updatedAtMs = Date.now();
-    updated.checkpoint = {
-      stage: stage,
-      stepState: state,
-      childKind: GatewaySubtaskKind.NONE,
-      operationKey: '',
-      childTaskId: '',
-      requestStartedAtMs: updated.updatedAtMs,
-      responseReceivedAtMs: updated.updatedAtMs,
-      requiresManualContinue: false,
-      detail: detail
-    };
-    await this.saveActiveTaskSession(updated);
-  }
-
-  private async persistWorkflowCheckpoint(sessionId: string, checkpoint: WorkflowCheckpoint): Promise<void> {
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (active === undefined || active.id !== sessionId) throw new Error('活动会话已结束，拒绝继续网关请求');
-    const updated: TaskSession = TaskSessionStore.copySession(active);
-    updated.stage = checkpoint.stage;
-    updated.checkpoint = checkpoint;
-    updated.status = SessionStatus.RUNNING;
-    updated.statusDetail = checkpoint.detail;
-    updated.updatedAtMs = Date.now();
-    if (checkpoint.childTaskId.length > 0 && !updated.gatewayTaskIds.includes(checkpoint.childTaskId)) {
-      updated.gatewayTaskIds.push(checkpoint.childTaskId);
-    }
-    await this.saveActiveTaskSession(updated);
-  }
-
-  private applyWorkflowProgress(sessionId: string, progress: CaptureWorkflowProgress): void {
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (active === undefined || active.id !== sessionId) return;
-    const updated: TaskSession = TaskSessionStore.copySession(active);
-    updated.stage = progress.stage;
-    updated.progressPercent = progress.progressPercent;
-    updated.completedFrames = progress.completedFrames;
-    updated.status = SessionStatus.RUNNING;
-    updated.statusDetail = progress.stageText;
-    updated.checkpoint = progress.checkpoint;
-    updated.jpegFileIds = progress.jpegFileIds.slice();
-    updated.rawFileIds = progress.rawFileIds.slice();
-    updated.plateSolveCount = progress.plateSolveCount;
-    updated.correctionCount = progress.correctionCount;
-    updated.updatedAtMs = Date.now();
-    if (progress.activeTaskId.length > 0 && !updated.gatewayTaskIds.includes(progress.activeTaskId)) {
-      updated.gatewayTaskIds.push(progress.activeTaskId);
-    }
-    this.activeTaskSession = updated;
-    this.applyLegacyTaskState(updated);
+    await this.taskSessionCoordinator.initialize(this.getUIContext().getHostContext());
   }
 
   private async startCaptureTask(): Promise<void> {
-    if (!this.allowRealHardwareAction('创建真实观测会话')) return;
-    if (this.simulatedDeviceTimeBlocked()) {
-      this.operationMessage = '模拟时间只用于浏览和规划，未发送任何设备指令';
-      return;
-    }
-    if (!this.canStartCapture()) return;
-    const target: CelestialObject = this.selectedTarget();
-    if (target.id === 'solar-sun' || this.observer === undefined) return;
-    const capturePlan: CapturePlan = this.buildCapturePlan();
-    const runGeneration: number = ++this.captureRunGeneration;
-    this.operationBusy = true;
-    this.emergencyMessage = '';
-    this.taskStopRequested = false;
-    let sessionId: string = '';
-    try {
-      // 相机设置必须先读取并通过，失败时不创建会话，更不会同步或移动赤道仪。
-      if (capturePlan.mode !== CaptureMode.OBSERVE_ONLY) {
-        this.cameraPreflightResult = await this.gatewayClient.cameraPreflight(capturePlan);
-        if (!this.cameraPreflightResult.ready) {
-          this.setCapturePanelVisible(false);
-          this.changeActiveSection(2);
-          this.operationMessage = `EOS R7 预检未通过：${this.cameraPreflightResult.blockers.join('、')}`;
-          return;
-        }
-      } else {
-        this.cameraPreflightResult = undefined;
-      }
-
-      const session: TaskSession = this.createTaskSession(capturePlan, target);
-      sessionId = session.id;
-      await this.saveActiveTaskSession(session);
-      this.setCapturePanelVisible(false);
-      this.changeActiveSection(2);
-      const prepared: PreparedSessionTarget = await this.prepareMountForSession(sessionId, target, runGeneration);
-      if (capturePlan.mode === CaptureMode.OBSERVE_ONLY) {
-        await this.updateSessionStage(sessionId, WorkflowStage.TRACKING, WorkflowStepState.ACTIVE,
-          `${capturePlan.targetName} 已到位，恒星时跟踪已启动`, SessionStatus.RUNNING, 75);
-        this.operationMessage = `${capturePlan.targetName} 已到位，恒星时跟踪已启动`;
-        return;
-      }
-      await this.runCameraSession(sessionId, prepared.coordinate, runGeneration, undefined);
-    } catch (error) {
-      await this.finishActiveSessionFromError(sessionId, runGeneration, error);
-    } finally {
-      this.operationBusy = false;
-    }
-  }
-
-  private async prepareMountForSession(sessionId: string, target: CelestialObject,
-    runGeneration: number): Promise<PreparedSessionTarget> {
-    if (!this.allowRealHardwareAction('准备赤道仪观测')) {
-      throw new Error('演练模式禁止准备真实赤道仪');
-    }
-    if (this.observer === undefined) throw new Error('缺少真实观测地点');
-    if (this.mountConnection !== ConnectionState.CONNECTED || !this.mountHomed ||
-      !this.mountCoordinatesTopocentric) {
-      throw new Error('赤道仪连接、回零或站心坐标模式不满足安全条件');
-    }
-    await this.updateSessionStage(sessionId, WorkflowStage.SAFETY_CHECK, WorkflowStepState.ACTIVE,
-      '正在同步真实地点和设备时间', SessionStatus.PREPARING, 4);
-    const motionTimeMs: number = Date.now();
-    const currentObserver: ObserverState = {
-      latitudeDegrees: this.observer.latitudeDegrees,
-      longitudeDegrees: this.observer.longitudeDegrees,
-      elevationMeters: this.observer.elevationMeters,
-      timestampMs: motionTimeMs
-    };
-    const geometricHorizontal: HorizontalCoordinate | undefined = EphemerisService.horizontalCoordinate(
-      target, currentObserver, motionTimeMs, RefractionMode.NONE);
-    if (geometricHorizontal === undefined || geometricHorizontal.altitudeDegrees < 10.0) {
-      throw new Error('目标无折射几何高度低于 10°，禁止自动运动');
-    }
-    await this.mountClient.setObserver(currentObserver, new Date().getTimezoneOffset() / 60.0);
-    this.throwIfCaptureRunCancelled(runGeneration);
-    this.locationSynced = true;
-    const mountCoordinate: MountTargetCoordinate = ObservationExecutionPolicy.buildMountTarget(
-      target, currentObserver, motionTimeMs);
-    const coordinate: EquatorialCoordinate | undefined = EphemerisService.skyCoordinate(target, motionTimeMs);
-    if (coordinate === undefined) throw new Error('无法生成带坐标帧的目标方向');
-    await this.updateSessionStage(sessionId, WorkflowStage.GOTO, WorkflowStepState.ACTIVE,
-      `正在 GOTO ${target.designation}`, SessionStatus.PREPARING, 10);
-    this.operationMessage = `正在 GOTO ${target.designation}`;
-    await this.mountClient.gotoRaDec(mountCoordinate);
-    this.throwIfCaptureRunCancelled(runGeneration);
-    await this.waitForMountMotion(runGeneration);
-    this.throwIfCaptureRunCancelled(runGeneration);
-    await this.mountClient.startTracking(TrackingMode.SIDEREAL);
-    this.throwIfCaptureRunCancelled(runGeneration);
-    this.tracking = true;
-    await this.updateSessionStage(sessionId, WorkflowStage.TRACKING, WorkflowStepState.SUCCEEDED,
-      '目标已到位，恒星时跟踪已启动', SessionStatus.RUNNING, 14);
-    return { target: target, coordinate: coordinate };
-  }
-
-  private async runCameraSession(sessionId: string, coordinate: EquatorialCoordinate,
-    runGeneration: number, resumeState: CaptureWorkflowResumeState | undefined): Promise<void> {
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (active === undefined || active.id !== sessionId) throw new Error('活动会话不存在');
-    const plan: CapturePlan = active.plan;
-    this.taskStatus = TaskStatus.RUNNING;
-    this.stackFileUrl = '';
-    this.timelapseFileUrl = '';
-    this.aiFileUrl = '';
-    this.aiModelVersion = '';
-    const result: CaptureWorkflowResult = await this.captureWorkflow.run(
-      plan, coordinate, (progress: CaptureWorkflowProgress) => {
-        if (runGeneration === this.captureRunGeneration || this.taskStopRequested) {
-          this.applyWorkflowProgress(sessionId, progress);
-        }
-      }, async (checkpoint: WorkflowCheckpoint): Promise<void> => {
-        await this.persistWorkflowCheckpoint(sessionId, checkpoint);
-      }, resumeState);
-
-    let completed: TaskSession | undefined = this.activeTaskSession;
-    if (completed === undefined || completed.id !== sessionId) throw new Error('活动会话已结束');
-    completed = TaskSessionStore.copySession(completed);
-    completed.plateSolveCount = result.plateSolveCount;
-    completed.correctionCount = result.correctionCount;
-    completed.warnings = this.mergeStrings(completed.warnings, result.warnings);
-    this.appendGatewayProducts(completed, result.captureFiles);
-    if (result.stackFile !== undefined) this.appendGatewayProduct(completed, result.stackFile);
-    if (result.timelapseFile !== undefined) this.appendGatewayProduct(completed, result.timelapseFile);
-    this.stackFileUrl = result.stackFile === undefined ? '' : result.stackFile.downloadUrl;
-    this.timelapseFileUrl = result.timelapseFile === undefined ? '' : result.timelapseFile.downloadUrl;
-
-    if (plan.enableCloudEnhancement && this.stackFileUrl.length > 0) {
-      if (this.aiClient.isConfigured()) {
-        try {
-          await this.saveActiveTaskSession(completed);
-          await this.updateSessionStage(sessionId, WorkflowStage.CLOUD_ENHANCEMENT, WorkflowStepState.ACTIVE,
-            '正在提交受约束云增强', SessionStatus.RUNNING, 94);
-          const enhancement: EnhancementTask = await this.enhanceStack(this.stackFileUrl, runGeneration);
-          this.aiFileUrl = enhancement.resultFileUrl;
-          this.aiModelVersion = enhancement.modelVersion;
-          completed = this.activeTaskSession === undefined ? completed :
-            TaskSessionStore.copySession(this.activeTaskSession);
-          completed.products.push({
-            kind: 'ai',
-            fileName: 'AI 增强结果',
-            downloadUrl: enhancement.resultFileUrl,
-            createdAtMs: enhancement.updatedAtMs
-          });
-        } catch (error) {
-          completed.warnings.push(`云增强跳过，本地堆栈仍可用：${error}`);
-        }
-      } else {
-        this.aiStatus = '未配置 · 已保留本地结果';
-      }
-    }
-    this.throwIfCaptureRunCancelled(runGeneration);
-    completed.status = SessionStatus.SUCCEEDED;
-    completed.stage = WorkflowStage.COMPLETE;
-    completed.progressPercent = 100;
-    completed.statusDetail = completed.warnings.length === 0 ? '拍摄、本地处理与可选增强流程完成' :
-      '拍摄完成，部分后处理已降级';
-    completed.errorMessage = '';
-    completed.updatedAtMs = Date.now();
-    completed.completedAtMs = completed.updatedAtMs;
-    completed.checkpoint.stage = WorkflowStage.COMPLETE;
-    completed.checkpoint.stepState = WorkflowStepState.SUCCEEDED;
-    completed.checkpoint.detail = completed.statusDetail;
-    this.operationMessage = completed.statusDetail;
-    await this.archiveTaskSession(completed);
-  }
-
-  private async finishActiveSessionFromError(sessionId: string, runGeneration: number,
-    error: Object): Promise<void> {
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (sessionId.length === 0 || active === undefined || active.id !== sessionId) {
-      this.operationMessage = `任务未创建：${error}`;
-      return;
-    }
-    const failed: TaskSession = TaskSessionStore.copySession(active);
-    const cancelled: boolean = runGeneration !== this.captureRunGeneration || this.taskStopRequested ||
-      error instanceof CaptureWorkflowCancelledError;
-    failed.status = cancelled ? SessionStatus.CANCELLED : SessionStatus.INTERRUPTED;
-    failed.checkpoint.stepState = cancelled ? WorkflowStepState.CANCELLED : WorkflowStepState.FAILED;
-    failed.errorMessage = `${error}`;
-    failed.statusDetail = cancelled ? `会话已取消：${error}` : `会话已中断，等待人工重试：${error}`;
-    failed.updatedAtMs = Date.now();
-    this.operationMessage = failed.statusDetail;
-    try {
-      if (cancelled) {
-        failed.completedAtMs = failed.updatedAtMs;
-        await this.archiveTaskSession(failed);
-      } else {
-        await this.saveActiveTaskSession(failed);
-      }
-    } catch (storageError) {
-      this.taskStoreWarning = `终态会话保存失败：${storageError}`;
-    }
-  }
-
-  private async waitForMountMotion(runGeneration: number): Promise<void> {
-    for (let attempt: number = 0; attempt < 75; attempt++) {
-      this.throwIfCaptureRunCancelled(runGeneration);
-      const state: MountState = await this.mountClient.refreshState();
-      this.throwIfCaptureRunCancelled(runGeneration);
-      this.applyMountState(state);
-      if (!state.slewing) {
-        return;
-      }
-      await this.delay(1000);
-    }
-    throw new Error('GOTO 超过 75 秒仍未完成，已禁止触发快门');
-  }
-
-  private throwIfCaptureRunCancelled(runGeneration: number): void {
-    if (runGeneration !== this.captureRunGeneration) {
-      throw new Error('拍摄流程已由用户取消或急停');
-    }
+    await this.taskSessionCoordinator.startCapture();
   }
 
   private applyAiConfiguration(): void {
-    const endpoint: string = this.aiEndpoint.trim();
-    if (this.operationBusy || this.taskStatus === TaskStatus.RUNNING) {
-      this.aiStatus = '任务进行中，暂不能修改';
-      return;
-    }
-    if (!endpoint.startsWith('https://')) {
-      // 云端令牌和图像都属于敏感数据；比赛主链路不允许降级到明文 HTTP。
-      this.aiClient.clearEndpoint();
-      this.aiStatus = '仅允许 HTTPS 地址';
-      return;
-    }
-    this.aiClient.setEndpoint({
-      baseUrl: endpoint,
-      accessToken: this.aiToken.trim(),
-      requestTimeoutMs: 120000
-    });
-    this.aiStatus = '已配置 · 等待堆栈';
-  }
-
-  private async enhanceStack(sourceUrl: string, runGeneration: number): Promise<EnhancementTask> {
-    this.throwIfCaptureRunCancelled(runGeneration);
-    this.aiStatus = '正在上传';
-    this.taskStage = '正在把本地堆栈提交到受约束增强服务';
-    this.taskProgress = 94;
-    let task: EnhancementTask = await this.aiClient.create(sourceUrl, 0.65);
-    for (let attempt: number = 0; attempt < 900; attempt++) {
-      this.throwIfCaptureRunCancelled(runGeneration);
-      if (task.status === TaskStatus.SUCCEEDED) {
-        if (task.resultFileUrl.length === 0) {
-          throw new Error('云端任务成功但没有返回结果文件');
-        }
-        this.aiStatus = '增强完成';
-        return task;
-      }
-      if (task.status === TaskStatus.FAILED || task.status === TaskStatus.CANCELLED) {
-        throw new Error(task.errorMessage.length > 0 ? task.errorMessage : '云端增强任务未成功');
-      }
-      this.aiStatus = task.status === TaskStatus.PENDING ? '云端排队中' : '云端处理中';
-      await this.delay(1000);
-      this.throwIfCaptureRunCancelled(runGeneration);
-      task = await this.aiClient.get(task.id);
-    }
-    throw new Error('云端增强超过 15 分钟仍未完成');
-  }
-
-  private delay(milliseconds: number): Promise<void> {
-    return new Promise<void>((resolve: () => void) => {
-      setTimeout(resolve, milliseconds);
-    });
-  }
-
-  private startTaskPolling(): void {
-    this.clearTaskPolling();
-    this.taskPollTimer = setInterval(() => {
-      this.refreshActiveTaskSession();
-    }, 2000);
+    this.taskSessionCoordinator.applyAiConfiguration();
   }
 
   private clearTaskPolling(): void {
-    if (this.taskPollTimer >= 0) {
-      clearInterval(this.taskPollTimer);
-      this.taskPollTimer = -1;
-    }
+    this.taskSessionCoordinator.clearPolling();
   }
 
   private async refreshActiveTaskSession(): Promise<void> {
-    if (!this.allowRealHardwareAction('刷新真实网关子任务')) return;
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (active === undefined) return;
-    try {
-      const reconciliation: CaptureWorkflowReconciliation =
-        await this.captureWorkflow.reconcile(active.checkpoint);
-      const updated: TaskSession = TaskSessionStore.copySession(active);
-      const previousJpegCount: number = updated.jpegFileIds.length;
-      updated.checkpoint = reconciliation.checkpoint;
-      updated.stage = reconciliation.checkpoint.stage;
-      updated.status = reconciliation.sessionStatus === SessionStatus.FAILED ? SessionStatus.INTERRUPTED :
-        reconciliation.sessionStatus;
-      updated.statusDetail = reconciliation.detail;
-      updated.updatedAtMs = Date.now();
-      if (reconciliation.childTask !== undefined) {
-        updated.progressPercent = Math.max(updated.progressPercent,
-          reconciliation.childTask.progressPercent);
-        if (!updated.gatewayTaskIds.includes(reconciliation.childTask.taskId)) {
-          updated.gatewayTaskIds.push(reconciliation.childTask.taskId);
-        }
-      }
-      this.appendGatewayProducts(updated, reconciliation.files);
-      const addedJpegCount: number = Math.max(0, updated.jpegFileIds.length - previousJpegCount);
-      if (reconciliation.checkpoint.childKind === GatewaySubtaskKind.CAPTURE &&
-        reconciliation.sessionStatus === SessionStatus.WAITING_FOR_USER && addedJpegCount > 0) {
-        updated.completedFrames = Math.min(updated.plan.frameCount, updated.completedFrames + 1);
-      }
-      if (reconciliation.sessionStatus === SessionStatus.CANCELLED) {
-        updated.status = SessionStatus.CANCELLED;
-        updated.completedAtMs = updated.updatedAtMs;
-        await this.archiveTaskSession(updated);
-        return;
-      }
-      await this.saveActiveTaskSession(updated);
-      if (reconciliation.monitoring) this.startTaskPolling();
-      else this.clearTaskPolling();
-    } catch (error) {
-      const current: TaskSession | undefined = this.activeTaskSession;
-      if (current === undefined) return;
-      const interrupted: TaskSession = TaskSessionStore.copySession(current);
-      interrupted.status = SessionStatus.INTERRUPTED;
-      interrupted.statusDetail = `网关状态读取失败：${error}`;
-      interrupted.updatedAtMs = Date.now();
-      try {
-        await this.saveActiveTaskSession(interrupted);
-      } catch (storageError) {
-        this.taskStoreWarning = `恢复状态保存失败：${storageError}`;
-      }
-    }
+    await this.taskSessionCoordinator.refreshActiveSession();
   }
 
   private async continueActiveTaskSession(): Promise<void> {
-    if (!this.allowRealHardwareAction('继续真实观测会话')) return;
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (active === undefined || this.operationBusy) return;
-    const target: CelestialObject = this.sessionTarget(active);
-    if (target.id === 'solar-sun') {
-      this.operationMessage = '太阳永久禁止普通 GOTO';
-      return;
-    }
-    const runGeneration: number = ++this.captureRunGeneration;
-    this.operationBusy = true;
-    this.taskStopRequested = false;
-    try {
-      const remainingCapture: boolean = active.kind !== SessionKind.OBSERVATION &&
-        active.completedFrames < active.plan.frameCount;
-      if (remainingCapture) {
-        this.cameraPreflightResult = await this.gatewayClient.cameraPreflight(active.plan);
-        if (!this.cameraPreflightResult.ready) {
-          const blocked: TaskSession = TaskSessionStore.copySession(active);
-          blocked.status = SessionStatus.INTERRUPTED;
-          blocked.statusDetail = `EOS R7 预检未通过：${this.cameraPreflightResult.blockers.join('、')}`;
-          blocked.updatedAtMs = Date.now();
-          await this.saveActiveTaskSession(blocked);
-          return;
-        }
-      }
-      let coordinate: EquatorialCoordinate | undefined = EphemerisService.skyCoordinate(target, Date.now());
-      if (remainingCapture || active.kind === SessionKind.OBSERVATION) {
-        const prepared: PreparedSessionTarget = await this.prepareMountForSession(active.id, target, runGeneration);
-        coordinate = prepared.coordinate;
-      }
-      if (active.kind === SessionKind.OBSERVATION) {
-        await this.updateSessionStage(active.id, WorkflowStage.TRACKING, WorkflowStepState.ACTIVE,
-          `${active.target.name} 已恢复观测，恒星时跟踪已启动`, SessionStatus.RUNNING, 75);
-        return;
-      }
-      if (coordinate === undefined) throw new Error('无法恢复目标坐标');
-      const resumeState: CaptureWorkflowResumeState = await this.buildResumeState(active);
-      await this.runCameraSession(active.id, coordinate, runGeneration, resumeState);
-    } catch (error) {
-      await this.finishActiveSessionFromError(active.id, runGeneration, error);
-    } finally {
-      this.operationBusy = false;
-    }
-  }
-
-  private async buildResumeState(session: TaskSession): Promise<CaptureWorkflowResumeState> {
-    const files: GatewayFile[] = [];
-    const seen: Set<string> = new Set<string>();
-    for (let taskIndex: number = 0; taskIndex < session.gatewayTaskIds.length; taskIndex++) {
-      const taskFiles: GatewayFile[] = await this.gatewayClient.listFiles(session.gatewayTaskIds[taskIndex], 20);
-      for (let fileIndex: number = 0; fileIndex < taskFiles.length; fileIndex++) {
-        const file: GatewayFile = taskFiles[fileIndex];
-        if (!seen.has(file.id)) {
-          files.push(file);
-          seen.add(file.id);
-        }
-      }
-    }
-    return {
-      completedFrames: session.completedFrames,
-      captureFiles: files,
-      jpegFileIds: session.jpegFileIds.slice(),
-      rawFileIds: session.rawFileIds.slice(),
-      plateSolveCount: session.plateSolveCount,
-      correctionCount: session.correctionCount,
-      warnings: session.warnings.slice()
-    };
-  }
-
-  private sessionTarget(session: TaskSession): CelestialObject {
-    const catalogTarget: CelestialObject | undefined = CelestialCatalog.getById(session.target.id);
-    if (catalogTarget !== undefined) return catalogTarget;
-    return {
-      id: session.target.id,
-      type: session.target.type,
-      nameZh: session.target.name,
-      nameEn: session.target.designation,
-      designation: session.target.designation,
-      constellation: '',
-      coordinate: session.target.coordinate,
-      description: '从冻结任务会话恢复的目标',
-      tags: [session.target.name, session.target.designation],
-      precision: session.target.precision,
-      gotoAllowed: session.target.gotoAllowed,
-      recommendedFor18mm: true
-    };
-  }
-
-  private appendGatewayProducts(session: TaskSession, files: GatewayFile[]): void {
-    for (let index: number = 0; index < files.length; index++) {
-      this.appendGatewayProduct(session, files[index]);
-    }
-  }
-
-  private appendGatewayProduct(session: TaskSession, file: GatewayFile): void {
-    let exists: boolean = false;
-    for (let index: number = 0; index < session.products.length; index++) {
-      if (session.products[index].downloadUrl === file.downloadUrl) {
-        exists = true;
-        break;
-      }
-    }
-    if (!exists) {
-      session.products.push({
-        kind: file.kind,
-        fileName: file.name,
-        downloadUrl: file.downloadUrl,
-        createdAtMs: file.createdAtMs
-      });
-    }
-    const lowerName: string = file.name.toLowerCase();
-    if ((file.mimeType.toLowerCase() === 'image/jpeg' || lowerName.endsWith('.jpg') ||
-      lowerName.endsWith('.jpeg')) && !session.jpegFileIds.includes(file.id)) {
-      session.jpegFileIds.push(file.id);
-    }
-    if ((file.kind === 'raw' || lowerName.endsWith('.cr3')) && !session.rawFileIds.includes(file.id)) {
-      session.rawFileIds.push(file.id);
-    }
-  }
-
-  private mergeStrings(left: string[], right: string[]): string[] {
-    const result: string[] = left.slice();
-    for (let index: number = 0; index < right.length; index++) {
-      if (!result.includes(right[index])) result.push(right[index]);
-    }
-    return result;
+    await this.taskSessionCoordinator.continueActiveSession();
   }
 
   private async endObservationSession(): Promise<void> {
-    if (!this.allowRealHardwareAction('结束真实观测会话')) return;
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (active === undefined || active.kind !== SessionKind.OBSERVATION ||
-      active.status !== SessionStatus.RUNNING || this.operationBusy) return;
-    this.operationBusy = true;
-    const completed: TaskSession = TaskSessionStore.copySession(active);
-    try {
-      if (this.mountConnection === ConnectionState.CONNECTED) {
-        await this.mountClient.stopTracking();
-        this.tracking = false;
-      }
-      completed.status = SessionStatus.SUCCEEDED;
-      completed.stage = WorkflowStage.COMPLETE;
-      completed.progressPercent = 100;
-      completed.statusDetail = '观测会话已结束并归档';
-      completed.errorMessage = '';
-      completed.checkpoint.stage = WorkflowStage.COMPLETE;
-      completed.checkpoint.stepState = WorkflowStepState.SUCCEEDED;
-      completed.checkpoint.detail = completed.statusDetail;
-    } catch (error) {
-      completed.status = SessionStatus.FAILED;
-      completed.statusDetail = `观测会话结束时停止跟踪失败：${error}`;
-      completed.errorMessage = `${error}`;
-      completed.checkpoint.stepState = WorkflowStepState.FAILED;
-    }
-    completed.updatedAtMs = Date.now();
-    completed.completedAtMs = completed.updatedAtMs;
-    await this.archiveTaskSession(completed);
-    this.operationBusy = false;
+    await this.taskSessionCoordinator.endObservationSession();
   }
 
   private async archiveInterruptedTaskSession(): Promise<void> {
-    if (this.simulationActive()) {
-      this.reportDeviceOperation('演练会话不会写入真实历史，无需归档');
-      return;
-    }
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (active === undefined || (active.status !== SessionStatus.INTERRUPTED &&
-      active.status !== SessionStatus.WAITING_FOR_USER) || this.operationBusy) return;
-    const archived: TaskSession = TaskSessionStore.copySession(active);
-    archived.status = SessionStatus.FAILED;
-    archived.checkpoint.stepState = WorkflowStepState.FAILED;
-    archived.statusDetail = archived.errorMessage.length > 0 ? archived.statusDetail :
-      '用户结束了未完成会话';
-    archived.errorMessage = archived.errorMessage.length > 0 ? archived.errorMessage : '会话由用户结束并归档';
-    archived.updatedAtMs = Date.now();
-    archived.completedAtMs = archived.updatedAtMs;
-    await this.archiveTaskSession(archived);
+    await this.taskSessionCoordinator.archiveInterruptedSession();
   }
 
   private async cancelActiveTask(): Promise<void> {
-    if (!this.allowRealHardwareAction('停止真实拍摄任务')) return;
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (active === undefined || active.kind === SessionKind.OBSERVATION ||
-      (active.status !== SessionStatus.PREPARING && active.status !== SessionStatus.RUNNING) ||
-      this.taskStopRequested) return;
-    this.taskStopRequested = true;
-    try {
-      if (active.stage === WorkflowStage.SAFETY_CHECK || active.stage === WorkflowStage.GOTO ||
-        active.stage === WorkflowStage.TRACKING) {
-        this.captureRunGeneration++;
-        await this.mountClient.abort();
-      } else {
-        await this.captureWorkflow.cancel();
-      }
-      const current: TaskSession | undefined = this.activeTaskSession;
-      if (current !== undefined) {
-        const stopping: TaskSession = TaskSessionStore.copySession(current);
-        stopping.statusDetail = '正在完成当前曝光，后续帧已停止';
-        stopping.updatedAtMs = Date.now();
-        await this.saveActiveTaskSession(stopping);
-      }
-      this.operationMessage = '正在完成当前曝光，后续帧已停止';
-    } catch (error) {
-      this.operationMessage = `停止后续曝光未获完整确认：${error}`;
-    }
+    await this.taskSessionCoordinator.cancelActiveTask();
   }
 
   private async triggerEmergencyStop(): Promise<void> {
     if (this.simulationActive()) {
-      // 演练急停只能终止内存回放，绝不复用真实急停客户端。
+      // 演练急停只终止内存回放；协调器收到的也是模拟终态，不会访问真实客户端。
       this.digitalTwinReplayService.stop();
       this.digitalTwinPlaying = false;
-      this.tracking = false;
-      this.mountSlewing = false;
-      this.emergencyMessage = '演练回放已停止；未向赤道仪、相机或网关发送急停指令';
-      this.deviceOperationMessage = this.emergencyMessage;
-      this.operationMessage = this.emergencyMessage;
+      this.deviceConnectionCoordinator.markTrackingState(false);
+      const message: string = '演练回放已停止；未向赤道仪、相机或网关发送急停指令';
+      this.taskSessionCoordinator.stopSimulation(message);
       return;
     }
-    // 先同步废止当前拍摄代次并触发两条链路，再分别等待结果；任一链路失败都不能阻止另一条急停。
-    this.captureRunGeneration++;
-    this.emergencyMessage = '正在发送软件急停；物理急停仍需人工确认';
-    this.tracking = false;
-    const captureWasRunning: boolean = this.taskStatus === TaskStatus.RUNNING;
-    if (captureWasRunning) {
-      this.taskStatus = TaskStatus.CANCELLED;
-      this.taskStopRequested = true;
-      this.clearTaskPolling();
-    }
-    const workflowStop: Promise<void> = this.captureWorkflow.cancel();
-    const mountStop: Promise<void> = this.mountClient.abort();
-    const errors: string[] = [];
-    try {
-      await mountStop;
-    } catch (error) {
-      errors.push(`赤道仪：${error}`);
-    }
-    try {
-      await workflowStop;
-    } catch (error) {
-      errors.push(`相机网关：${error}`);
-    }
-    if (errors.length === 0) {
-      this.emergencyMessage = '软件急停已发送；请确认独立物理急停和电机状态';
-    } else {
-      this.emergencyMessage = `软件急停未获完整确认：${errors.join('；')}；立即使用物理急停`;
-    }
-    const active: TaskSession | undefined = this.activeTaskSession;
-    if (active !== undefined && active.kind === SessionKind.OBSERVATION) {
-      const cancelled: TaskSession = TaskSessionStore.copySession(active);
-      cancelled.status = SessionStatus.CANCELLED;
-      cancelled.checkpoint.stepState = WorkflowStepState.CANCELLED;
-      cancelled.statusDetail = '观测会话已由软件急停结束；请确认物理急停';
-      cancelled.errorMessage = errors.join('；');
-      cancelled.updatedAtMs = Date.now();
-      cancelled.completedAtMs = cancelled.updatedAtMs;
-      try {
-        await this.archiveTaskSession(cancelled);
-      } catch (storageError) {
-        this.taskStoreWarning = `急停会话保存失败：${storageError}`;
-      }
-    }
+    await this.taskSessionCoordinator.emergencyStopReal();
+  }
+
+  /** 将任务协调器快照映射到页面；会话、检查点和轮询状态不再由 Index 拼装。 */
+  private applyTaskSessionCoordinatorState(state: TaskSessionCoordinatorState): void {
+    this.captureMode = state.captureMode;
+    this.exposureSeconds = state.exposureSeconds;
+    this.frameCount = state.frameCount;
+    this.iso = state.iso;
+    this.intervalSeconds = state.intervalSeconds;
+    this.taskStatus = state.taskStatus;
+    this.taskProgress = state.taskProgress;
+    this.completedFrames = state.completedFrames;
+    this.activeTaskSession = state.activeTaskSession;
+    this.taskHistory = state.taskHistory;
+    this.taskStoreReady = state.taskStoreReady;
+    this.taskStoreWarning = state.taskStoreWarning;
+    this.taskStopRequested = state.taskStopRequested;
+    this.cameraPreflightResult = state.cameraPreflightResult;
+    this.taskStage = state.taskStage;
+    this.activeTaskId = state.activeTaskId;
+    this.plateSolveCount = state.plateSolveCount;
+    this.correctionCount = state.correctionCount;
+    this.stackFileUrl = state.stackFileUrl;
+    this.timelapseFileUrl = state.timelapseFileUrl;
+    this.workflowWarningText = state.workflowWarningText;
+    this.aiEndpoint = state.aiEndpoint;
+    this.aiToken = state.aiToken;
+    this.aiStatus = state.aiStatus;
+    this.aiFileUrl = state.aiFileUrl;
+    this.aiModelVersion = state.aiModelVersion;
+    this.aiConfiguredValue = state.aiConfigured;
+    this.taskOperationBusy = state.operationBusy;
+    this.emergencyMessage = state.emergencyMessage;
+    this.refreshCombinedOperationBusy();
+  }
+
+  private refreshCombinedOperationBusy(): void {
+    this.operationBusy = this.deviceOperationBusy || this.taskOperationBusy;
   }
 
   private formatRa(raHours: number): string {
