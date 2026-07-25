@@ -2506,7 +2506,8 @@ struct Index {
   private nativeSkyLayerMask(): number {
     return this.nativeSkyRenderCoordinator.layerMask(
       this.normalLayers, this.normalSceneInteractive,
-      this.hasVisibleNativeSkyStaticCatalog(), this.observer !== undefined);
+      this.hasVisibleNativeSkyStaticCatalog(), this.observer !== undefined,
+      this.hasVisibleSkySurveyBackdrop());
   }
 
   /**

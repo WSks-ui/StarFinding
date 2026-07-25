@@ -22,6 +22,8 @@ const NATIVE_SKY_LAYER_STARS: number = 2;
 const NATIVE_SKY_LAYER_SOLAR_SYSTEM: number = 4;
 const NATIVE_SKY_LAYER_DEEP_SKY: number = 8;
 const NATIVE_SKY_LAYER_HORIZON: number = 16;
+/** 仅在摄影银河与星座连线同时可见时启用中央观察区，不改变导航星图。 */
+const NATIVE_SKY_LAYER_PHOTOGRAPHY_FOCUS: number = 32;
 
 export type NativeSkyRenderStateListener = (backdropStatus: SkySurveyBackdropStatus,
   catalogSubmitted: boolean, staticCatalogReady: boolean, message: string) => void;
@@ -122,7 +124,8 @@ export class NativeSkyRenderCoordinator {
   }
 
   layerMask(layers: SkyLayerVisibility, interactionActive: boolean,
-    staticCatalogVisible: boolean, observerAvailable: boolean): number {
+    staticCatalogVisible: boolean, observerAvailable: boolean,
+    photographyFocusEnabled: boolean = false): number {
     let mask: number = NATIVE_SKY_LAYER_STARS;
     if (layers.constellationLines) mask |= NATIVE_SKY_LAYER_CONSTELLATION_LINES;
     if (layers.solarSystem && interactionActive && staticCatalogVisible) {
@@ -132,6 +135,9 @@ export class NativeSkyRenderCoordinator {
       mask |= NATIVE_SKY_LAYER_DEEP_SKY;
     }
     if (layers.horizon && observerAvailable) mask |= NATIVE_SKY_LAYER_HORIZON;
+    if (layers.constellationLines && photographyFocusEnabled) {
+      mask |= NATIVE_SKY_LAYER_PHOTOGRAPHY_FOCUS;
+    }
     return mask;
   }
 

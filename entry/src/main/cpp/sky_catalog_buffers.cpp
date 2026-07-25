@@ -124,11 +124,32 @@ void main()
 
 const char* LINE_FRAGMENT_SHADER = R"(#version 300 es
 precision highp float;
+uniform vec2 uViewport;
 uniform float uLineOpacity;
+uniform int uPhotographyFocusEnabled;
 out vec4 outColor;
+
+float photographyFocusWeight()
+{
+    vec2 normalizedPosition = gl_FragCoord.xy / max(uViewport, vec2(1.0));
+    vec2 edgeDistance = abs(normalizedPosition - vec2(0.5));
+    /*
+     * 中央完全清晰区域为宽60%、高64%；向宽84%、高90%的外缘平滑过渡。
+     * 该屏幕空间权重固定在观察窗口中心，不会随天球拖动产生背景或星点错位。
+     */
+    float transition = max(
+        (edgeDistance.x - 0.30) / (0.42 - 0.30),
+        (edgeDistance.y - 0.32) / (0.45 - 0.32));
+    float t = clamp(transition, 0.0, 1.0);
+    return 1.0 - t * t * (3.0 - 2.0 * t);
+}
+
 void main()
 {
-    outColor = vec4(0.259, 0.420, 0.510, uLineOpacity);
+    // 冷青蓝在暗色导航图和摄影银河底图上都具有稳定可辨识度，也不会与黄道、地平线混淆。
+    float focusFactor = uPhotographyFocusEnabled == 1 ?
+        mix(0.15, 1.0, photographyFocusWeight()) : 1.0;
+    outColor = vec4(0.360, 0.735, 0.815, uLineOpacity * focusFactor);
 }
 )";
 
@@ -569,10 +590,16 @@ void SkyCatalogBuffers::Draw(const SkyFrameSnapshot& frame, uint64_t surfaceWidt
     if ((frame.layerMask & SKY_LAYER_CONSTELLATION_LINES) != 0U && lineVertexCount_ > 0) {
         glUseProgram(lineProgram_);
         BindProjectionUniforms(lineProgram_, frame, surfaceWidth, surfaceHeight);
-        const GLfloat opacity = frame.fieldOfViewDegrees >= 100.0 ? 0.52F : 0.70F;
+        /*
+         * 宽视场时每条星座线在高分辨率 Surface 上只占极少物理像素。提高透明度而不是盲目
+         * 加粗，既能保留可追踪的骨架，也避免遮住银河中的暗星云细节。
+         */
+        const GLfloat opacity = frame.fieldOfViewDegrees >= 100.0 ? 0.70F : 0.84F;
         glUniform1f(glGetUniformLocation(lineProgram_, "uLineOpacity"), opacity);
+        glUniform1i(glGetUniformLocation(lineProgram_, "uPhotographyFocusEnabled"),
+            (frame.layerMask & SKY_LAYER_PHOTOGRAPHY_FOCUS) != 0U ? 1 : 0);
         glBindVertexArray(lineVao_);
-        glLineWidth(1.0F);
+        glLineWidth(1.5F);
         glDrawArrays(GL_LINES, 0, lineVertexCount_);
     }
     if ((frame.layerMask & SKY_LAYER_STARS) != 0U && starCount_ > 0) {

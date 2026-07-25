@@ -99,8 +99,12 @@ void main()
         vec2 textureUv = vec2(fract(0.5 - longitude / (2.0 * PI)),
             clamp(0.5 - latitude / PI, 0.0, 1.0));
         vec3 skyColor = texture(uSkyTexture, textureUv).rgb;
+        /*
+         * 摄影模式必须保留原始全天纹理的银河与暗云层次。前景降噪完全由星座线和标签的
+         * 中央观察区完成，背景既不压暗，也不做二维校正或异步重投影。
+         */
         // 6000×3000 全天纹理在小视场缺少真实细节；55°–70°平滑过渡，避免突然跳变。
-        float photographyWeight = 0.92 * smoothstep(55.0, 70.0,
+        float photographyWeight = smoothstep(55.0, 70.0,
             clamp(uFieldOfViewDegrees, 8.0, 160.0));
         outColor = vec4(mix(navigationColor, skyColor, photographyWeight), 1.0);
         return;

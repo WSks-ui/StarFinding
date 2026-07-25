@@ -10,6 +10,7 @@ import {
   SkyScreenRect
 } from '../models/NormalSkyModels';
 import { NormalSkyProjectionService } from '../services/NormalSkyProjectionService';
+import { SkyPhotographyFocusService } from '../services/SkyPhotographyFocusService';
 
 interface SkyLabelBox {
   x: number;
@@ -144,7 +145,7 @@ export struct NormalSkyMap {
     const constellationOpacity: number =
       this.scene.viewportSnapshot.fieldOfViewDegrees >= 100.0 ? 0.52 : 0.70;
     if (!this.gpuStaticCatalogVisible) {
-      this.drawPolylines(this.scene.constellationLines, '#426B82', constellationOpacity, 1.0);
+      this.drawConstellationLines(this.scene.constellationLines, constellationOpacity);
     }
     this.drawObjects(this.scene.staticObjects, width, height, this.photographyBackdropVisible);
     this.resetContextState();
@@ -237,6 +238,40 @@ export struct NormalSkyMap {
     this.context.restore();
   }
 
+  /**
+   * Canvas fallback 也使用中央观察区：每段星座线按自身屏幕中点计算透明度。
+   * 这只发生在低频静态场景重建时，宁可逐段准确衰减，也不采用整张 Canvas 仿射变换。
+   */
+  private drawConstellationLines(lines: SkyPolyline[], opacity: number): void {
+    if (!this.photographyFocusEnabled()) {
+      this.drawPolylines(lines, '#426B82', opacity, 1.0);
+      return;
+    }
+    const width: number = Math.max(1.0, this.widthPixels);
+    const height: number = Math.max(1.0, this.heightPixels);
+    this.context.save();
+    this.context.strokeStyle = '#5CBBD0';
+    this.context.lineWidth = 1.0;
+    this.context.lineCap = 'round';
+    this.context.lineJoin = 'round';
+    for (let lineIndex: number = 0; lineIndex < lines.length; lineIndex++) {
+      const points: SkyScreenPoint[] = lines[lineIndex].points;
+      for (let pointIndex: number = 1; pointIndex < points.length; pointIndex++) {
+        const previous: SkyScreenPoint = points[pointIndex - 1];
+        const current: SkyScreenPoint = points[pointIndex];
+        const midpointX: number = (previous.xPixels + current.xPixels) * 0.5;
+        const midpointY: number = (previous.yPixels + current.yPixels) * 0.5;
+        this.context.globalAlpha = opacity * SkyPhotographyFocusService.lineOpacityFactorAt(
+          midpointX, midpointY, width, height);
+        this.context.beginPath();
+        this.context.moveTo(previous.xPixels, previous.yPixels);
+        this.context.lineTo(current.xPixels, current.yPixels);
+        this.context.stroke();
+      }
+    }
+    this.context.restore();
+  }
+
   /** 真实视运动轨迹使用虚线，避免被误解成固定圆形行星轨道。 */
   private drawTrajectoryLines(lines: SkyPolyline[]): void {
     this.context.save();
@@ -321,7 +356,7 @@ export struct NormalSkyMap {
       if (!this.inDrawingBounds(object, width, height)) {
         continue;
       }
-      if (object.label.length > 0) {
+      if (object.label.length > 0 && this.shouldQueueLabel(object, width, height)) {
         this.labelBuckets[this.labelBucketIndex(object)].push(object);
       }
       /*
@@ -346,6 +381,29 @@ export struct NormalSkyMap {
     for (let index: number = 0; index < LABEL_BUCKET_COUNT; index++) {
       this.labelBuckets[index].length = 0;
     }
+  }
+
+  /** 摄影模式仅在星座连线开启时收敛阅读焦点；关闭连线时保持原有完整标签逻辑。 */
+  private photographyFocusEnabled(): boolean {
+    return this.photographyBackdropVisible && this.scene.constellationLines.length > 0;
+  }
+
+  /** 已选对象与太阳系目标是操作与安全信息，不受外围标签隐藏规则影响。 */
+  private alwaysShowLabel(object: ProjectedSkyObject): boolean {
+    return object.selected || object.type === CelestialType.SUN || object.type === CelestialType.MOON ||
+      object.type === CelestialType.PLANET;
+  }
+
+  private labelFocusWeight(object: ProjectedSkyObject, width: number, height: number): number {
+    if (!this.photographyFocusEnabled() || this.alwaysShowLabel(object)) {
+      return 1.0;
+    }
+    return SkyPhotographyFocusService.focusWeightAt(object.xPixels, object.yPixels, width, height);
+  }
+
+  private shouldQueueLabel(object: ProjectedSkyObject, width: number, height: number): boolean {
+    return this.labelFocusWeight(object, width, height) >=
+      SkyPhotographyFocusService.MINIMUM_LABEL_OPACITY;
   }
 
   private drawStarDiscBuckets(): void {
@@ -821,11 +879,15 @@ export struct NormalSkyMap {
 
   private drawLabel(object: ProjectedSkyObject, occupied: SkyLabelBox[], width: number, height: number): void {
     const constellation: boolean = object.type === CelestialType.CONSTELLATION;
-    const fontSize: number = constellation ? 13.0 : (object.selected ? 14.0 : 11.0);
+    const photographyMode: boolean = this.photographyBackdropVisible;
+    // 摄影底图拥有高频恒星与星云纹理；略增字号能使名称在真机高密度屏幕上仍维持扫读能力。
+    const fontSize: number = constellation ? (photographyMode ? 18.0 : 13.0) :
+      (object.selected ? (photographyMode ? 17.0 : 14.0) : (photographyMode ? 15.0 : 11.0));
     this.context.font = `${object.selected ? '600' : '500'} ${fontSize}px sans-serif`;
     const textWidth: number = Math.min(190.0, this.context.measureText(object.label).width);
-    const boxWidth: number = textWidth + (constellation ? 8.0 : 12.0);
-    const boxHeight: number = constellation ? 22.0 : 20.0;
+    const boxWidth: number = textWidth + (constellation ? (photographyMode ? 12.0 : 8.0) : 12.0);
+    const boxHeight: number = constellation ? (photographyMode ? 30.0 : 22.0) :
+      (photographyMode ? 26.0 : 20.0);
     let boxX: number = object.xPixels + Math.max(6.0, object.sizePixels / 2.0 + 5.0);
     let boxY: number = object.yPixels - boxHeight / 2.0;
     if (boxX + boxWidth > width - 6.0) {
@@ -839,19 +901,39 @@ export struct NormalSkyMap {
     }
     occupied.push(candidate);
 
-    this.context.globalAlpha = object.aboveHorizon === false ? 0.48 :
-      (constellation ? 0.74 : 0.94);
-    if (!constellation) {
+    const focusWeight: number = this.labelFocusWeight(object, width, height);
+    this.context.globalAlpha = (object.aboveHorizon === false ? 0.48 :
+      (constellation ? (photographyMode ? 0.92 : 0.74) : 0.96)) * focusWeight;
+    /*
+     * 导航模式中星座名称保持无底板，画面较轻；摄影模式则为星座、亮星和动态天体统一加上
+     * 很轻的深色底板。底板只包围已经被标签桶筛选出的少量重要对象，避免满屏“标签药丸”。
+     */
+    if (!constellation || photographyMode) {
       this.roundedRectPath(boxX, boxY, boxWidth, boxHeight, 4.0);
-      this.context.fillStyle = object.selected ? 'rgba(14, 40, 49, 0.94)' : 'rgba(5, 12, 19, 0.78)';
+      this.context.fillStyle = object.selected ? 'rgba(14, 48, 57, 0.94)' :
+        (photographyMode ? 'rgba(2, 8, 14, 0.72)' : 'rgba(5, 12, 19, 0.78)');
       this.context.fill();
     }
-    this.context.fillStyle = object.selected ? '#8CE8E5' :
-      (constellation ? '#86A9C4' : '#D8E3EC');
+    if (photographyMode) {
+      // 低成本阴影用于抵抗底图中恰好穿过文字的亮星或亮星云，不需要每帧生成额外纹理。
+      this.context.shadowColor = 'rgba(0, 0, 0, 0.92)';
+      this.context.shadowBlur = constellation ? 4.0 : 3.0;
+      this.context.shadowOffsetX = 0.8;
+      this.context.shadowOffsetY = 1.0;
+    }
+    this.context.fillStyle = object.selected ? '#A8FAF3' :
+      (constellation ? (photographyMode ? '#B9E0ED' : '#86A9C4') :
+        (photographyMode ? '#F2FAFF' : '#D8E3EC'));
     this.context.textAlign = 'left';
     this.context.textBaseline = 'middle';
-    this.context.fillText(object.label, boxX + (constellation ? 4.0 : 6.0),
-      boxY + boxHeight / 2.0, Math.max(1.0, boxWidth - 8.0));
+    this.context.fillText(object.label, boxX + (constellation ? (photographyMode ? 6.0 : 4.0) : 6.0),
+      boxY + boxHeight / 2.0, Math.max(1.0, boxWidth - (photographyMode ? 12.0 : 8.0)));
+    if (photographyMode) {
+      this.context.shadowColor = 'rgba(0, 0, 0, 0)';
+      this.context.shadowBlur = 0.0;
+      this.context.shadowOffsetX = 0.0;
+      this.context.shadowOffsetY = 0.0;
+    }
   }
 
   private drawSelectedObject(object: ProjectedSkyObject): void {

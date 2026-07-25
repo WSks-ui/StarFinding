@@ -39,6 +39,20 @@ export default function nativeSkyRenderCoordinatorTest(): void {
       expect(mask).assertEqual(15);
     });
 
+    it('摄影中央观察区只在星座连线开启时写入独立 GPU 位', 0, () => {
+      const coordinator: NativeSkyRenderCoordinator = new NativeSkyRenderCoordinator(
+        (_status: SkySurveyBackdropStatus, _submitted: boolean,
+          _ready: boolean, _message: string): void => {});
+      const photographyMask: number = coordinator.layerMask(allNativeLayers(), false, true, true, true);
+      expect(photographyMask).assertEqual(51);
+
+      const layersWithoutLines: SkyLayerVisibility = allNativeLayers();
+      layersWithoutLines.constellationLines = false;
+      const withoutLinesMask: number = coordinator.layerMask(
+        layersWithoutLines, false, true, true, true);
+      expect(withoutLinesMask).assertEqual(18);
+    });
+
     it('切回导航模式会清除旧 GPU 可见状态', 0, () => {
       let status: SkySurveyBackdropStatus = SkySurveyBackdropStatus.DISABLED;
       const coordinator: NativeSkyRenderCoordinator = new NativeSkyRenderCoordinator(
