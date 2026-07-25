@@ -17,6 +17,10 @@ namespace {
 
 constexpr unsigned int SKY_LOG_DOMAIN = 0x3900;
 constexpr const char* SKY_LOG_TAG = "StarFindingSky";
+// 这两个布局必须与 ArkTS 目录构建器和 SkyCatalogBuffers 保持同一契约。
+// 太阳系附带月相与土星环外观参数，深空目录则继续是精简的静态 7 项记录。
+constexpr size_t DYNAMIC_OBJECT_STRIDE = 10;
+constexpr size_t DEEP_SKY_OBJECT_STRIDE = 7;
 
 std::mutex gRendererMutex;
 std::unordered_map<std::string, std::shared_ptr<starfinding::SkyRendererEngine>> gRenderers;
@@ -288,7 +292,8 @@ napi_value SubmitDynamicObjects(napi_env env, napi_callback_info info)
     napi_get_cb_info(env, info, &argumentCount, arguments, nullptr, nullptr);
     bool accepted = false;
     if (argumentCount == 2) {
-        const auto objectData = CopyFloat32Array(env, arguments[1], 7, 7);
+        const auto objectData = CopyFloat32Array(env, arguments[1], DYNAMIC_OBJECT_STRIDE,
+            DYNAMIC_OBJECT_STRIDE);
         if (objectData != nullptr) {
             std::shared_ptr<starfinding::SkyRendererEngine> engine;
             {
@@ -313,7 +318,8 @@ napi_value SubmitDeepSkyObjects(napi_env env, napi_callback_info info)
     napi_get_cb_info(env, info, &argumentCount, arguments, nullptr, nullptr);
     bool accepted = false;
     if (argumentCount == 2) {
-        const auto objectData = CopyFloat32Array(env, arguments[1], 7, 7);
+        const auto objectData = CopyFloat32Array(env, arguments[1], DEEP_SKY_OBJECT_STRIDE,
+            DEEP_SKY_OBJECT_STRIDE);
         if (objectData != nullptr) {
             std::shared_ptr<starfinding::SkyRendererEngine> engine;
             {

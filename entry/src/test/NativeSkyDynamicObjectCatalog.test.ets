@@ -23,6 +23,9 @@ export default function nativeSkyDynamicObjectCatalogTest(): void {
         expect(Math.abs(norm - 1.0) < 0.00001).assertTrue();
         expect(buffer.values[offset + 3] >= 0.0 && buffer.values[offset + 3] <= 8.0).assertTrue();
         expect(buffer.values[offset + 4] > 0.0).assertTrue();
+        expect(buffer.values[offset + 7] >= 0.0 && buffer.values[offset + 7] <= 1.0).assertTrue();
+        expect(Number.isFinite(buffer.values[offset + 8])).assertTrue();
+        expect(Number.isFinite(buffer.values[offset + 9])).assertTrue();
         if (buffer.values[offset + 5] > 0.5) selectedCount++;
       }
       expect(selectedCount).assertEqual(1);

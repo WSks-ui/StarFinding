@@ -9,7 +9,10 @@ namespace {
 
 constexpr size_t STAR_STRIDE = 6;
 constexpr size_t LINE_VERTEX_STRIDE = 6;
-constexpr size_t DYNAMIC_OBJECT_STRIDE = 7;
+// 与 NativeSkyDynamicObjectCatalog 的固定 Float32Array 布局保持一致。
+constexpr size_t DYNAMIC_OBJECT_STRIDE = 10;
+// 深空目录仍使用其既有的 7 项布局。它复用图符 shader，但不需要月相、环倾角等外观参数。
+constexpr size_t DEEP_SKY_OBJECT_STRIDE = 7;
 
 const char* STAR_VERTEX_SHADER = R"(#version 300 es
 precision highp float;
@@ -136,6 +139,9 @@ layout(location = 1) in float aGlyphKind;
 layout(location = 2) in float aBaseSizePixels;
 layout(location = 3) in float aSelected;
 layout(location = 4) in float aBrightness;
+layout(location = 5) in float aIlluminatedFraction;
+layout(location = 6) in float aRingTiltDegrees;
+layout(location = 7) in float aBrightLimbAngleDegrees;
 
 uniform vec2 uViewport;
 uniform vec4 uViewQuaternion;
@@ -144,6 +150,9 @@ uniform float uFieldOfViewDegrees;
 flat out int vGlyphKind;
 out float vSelected;
 out float vBrightness;
+out float vIlluminatedFraction;
+out float vRingTiltDegrees;
+out vec2 vBrightLimbDirection;
 
 vec3 rotateByQuaternion(vec3 value, vec4 quaternion)
 {
@@ -170,6 +179,23 @@ void main()
     vGlyphKind = int(clamp(floor(aGlyphKind + 0.5), 0.0, 15.0));
     vSelected = clamp(aSelected, 0.0, 1.0);
     vBrightness = clamp(1.2 - max(-2.0, aBrightness) * 0.035, 0.72, 1.0);
+    vIlluminatedFraction = clamp(aIlluminatedFraction, 0.0, 1.0);
+    vRingTiltDegrees = aRingTiltDegrees;
+
+    // Astronomy Engine 给出的明暗缘位置角以赤道北向为零、向东递增。先在 ICRS
+    // 切平面求出该方向，再随同一个视口四元数变换到点精灵的屏幕坐标；这样月相
+    // 与星空旋转保持同步，而不是固定朝向屏幕。
+    vec3 worldEast = vec3(-aDirection.y, aDirection.x, 0.0);
+    float eastLength = length(worldEast);
+    worldEast = eastLength > 0.00001 ? worldEast / eastLength : vec3(0.0, 1.0, 0.0);
+    vec3 worldNorth = normalize(cross(aDirection, worldEast));
+    float limbAngle = radians(aBrightLimbAngleDegrees);
+    vec3 worldLimb = normalize(cos(limbAngle) * worldNorth + sin(limbAngle) * worldEast);
+    vec3 localLimb = normalize(rotateByQuaternion(worldLimb, inverseView));
+    vec2 screenLimb = vec2(-localLimb.y, localLimb.z);
+    float screenLimbLength = length(screenLimb);
+    vBrightLimbDirection = screenLimbLength > 0.00001 ?
+        screenLimb / screenLimbLength : vec2(1.0, 0.0);
 }
 )";
 
@@ -178,6 +204,9 @@ precision highp float;
 flat in int vGlyphKind;
 in float vSelected;
 in float vBrightness;
+in float vIlluminatedFraction;
+in float vRingTiltDegrees;
+in vec2 vBrightLimbDirection;
 out vec4 outColor;
 
 vec3 glyphColor(int kind)
@@ -203,12 +232,45 @@ vec3 glyphColor(int kind)
 void main()
 {
     vec2 centered = gl_PointCoord - vec2(0.5);
-    float radius = length(centered) * 2.0;
-    if (radius > 1.0) discard;
+    vec2 diskCoordinate = centered * 2.0;
+    float radius = length(diskCoordinate);
+    bool insideDisk = radius <= 1.0;
+    bool isSaturn = vGlyphKind == 6;
+    // ring_tilt 是环面相对视线的真实倾角。接近边缘时仍保留最小厚度，避免移动中
+    // 因亚像素抖动而闪烁；该最小值只影响图标可读性，不伪造天文位置。
+    float ringAspect = max(0.12, abs(sin(radians(vRingTiltDegrees))));
+    float ringRadius = length(vec2(diskCoordinate.x, diskCoordinate.y / ringAspect));
+    float ringOuter = 1.0 - smoothstep(1.48, 1.68, ringRadius);
+    float ringInner = smoothstep(1.00, 1.14, ringRadius);
+    float saturnRing = isSaturn ? ringOuter * ringInner : 0.0;
+    if (!insideDisk && saturnRing < 0.002) discard;
     vec3 color = glyphColor(vGlyphKind);
-    float core = smoothstep(0.66, 0.22, radius);
-    float halo = smoothstep(1.0, 0.30, radius) * 0.30;
-    if (vGlyphKind >= 9) {
+    float core = insideDisk ? smoothstep(1.0, 0.72, radius) : 0.0;
+    float halo = insideDisk ? smoothstep(1.0, 0.30, radius) * 0.30 : 0.0;
+    if (vGlyphKind == 1) {
+        // 将照明比例转换成太阳—月球—观测者相角。球面法线与入射光方向的点积
+        // 给出真实的弯月/亏凸形状，不使用两张预渲染贴图，也不会增加资源解码开销。
+        float surfaceZ = sqrt(max(0.0, 1.0 - dot(diskCoordinate, diskCoordinate)));
+        float phaseAngle = acos(clamp(2.0 * vIlluminatedFraction - 1.0, -1.0, 1.0));
+        vec3 lightDirection = vec3(vBrightLimbDirection * sin(phaseAngle), cos(phaseAngle));
+        float illumination = smoothstep(-0.035, 0.035,
+            dot(vec3(diskCoordinate, surfaceZ), lightDirection));
+        vec3 moonDark = vec3(0.060, 0.075, 0.105);
+        vec3 moonLight = vec3(0.88, 0.92, 0.98);
+        color = mix(moonDark, moonLight, illumination);
+        core = insideDisk ? smoothstep(1.0, 0.86, radius) : 0.0;
+        halo = insideDisk ? core * 0.14 : 0.0;
+    } else if (vGlyphKind == 5) {
+        // 木星条带是示意性视觉细节；色调和位置仍来自同一份真实星历目录。
+        float banding = 0.84 + 0.16 * sin(diskCoordinate.y * 17.0);
+        color *= banding;
+    } else if (isSaturn) {
+        vec3 ringColor = vec3(0.86, 0.70, 0.43);
+        color = insideDisk ? color : ringColor;
+        core = insideDisk ? smoothstep(1.0, 0.78, radius) : 0.0;
+        halo = max(insideDisk ? core * 0.16 : 0.0, saturnRing * 0.78);
+    } else if (vGlyphKind >= 9) {
+        if (!insideDisk) discard;
         float shape = 0.0;
         if (vGlyphKind == 9) {
             float ellipse = length(vec2(centered.x, centered.y * 2.2)) * 2.0;
@@ -379,7 +441,7 @@ bool SkyCatalogBuffers::UploadStars(const std::vector<float>& values, std::strin
     bufferMemoryBytes_ = static_cast<uint64_t>(values.size() * sizeof(float)) +
         static_cast<uint64_t>(lineVertexCount_) * LINE_VERTEX_STRIDE * sizeof(float) +
         static_cast<uint64_t>(dynamicObjectCount_) * DYNAMIC_OBJECT_STRIDE * sizeof(float) +
-        static_cast<uint64_t>(deepSkyObjectCount_) * DYNAMIC_OBJECT_STRIDE * sizeof(float);
+        static_cast<uint64_t>(deepSkyObjectCount_) * DEEP_SKY_OBJECT_STRIDE * sizeof(float);
     return true;
 }
 
@@ -409,7 +471,7 @@ bool SkyCatalogBuffers::UploadLines(const std::vector<float>& values, std::strin
     bufferMemoryBytes_ = static_cast<uint64_t>(starCount_) * STAR_STRIDE * sizeof(float) +
         static_cast<uint64_t>(values.size() * sizeof(float)) +
         static_cast<uint64_t>(dynamicObjectCount_) * DYNAMIC_OBJECT_STRIDE * sizeof(float) +
-        static_cast<uint64_t>(deepSkyObjectCount_) * DYNAMIC_OBJECT_STRIDE * sizeof(float);
+        static_cast<uint64_t>(deepSkyObjectCount_) * DEEP_SKY_OBJECT_STRIDE * sizeof(float);
     return true;
 }
 
@@ -438,6 +500,15 @@ bool SkyCatalogBuffers::UploadDynamicObjects(const std::vector<float>& values, s
     glEnableVertexAttribArray(4);
     glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, strideBytes,
         reinterpret_cast<void*>(6 * sizeof(float)));
+    glEnableVertexAttribArray(5);
+    glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, strideBytes,
+        reinterpret_cast<void*>(7 * sizeof(float)));
+    glEnableVertexAttribArray(6);
+    glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, strideBytes,
+        reinterpret_cast<void*>(8 * sizeof(float)));
+    glEnableVertexAttribArray(7);
+    glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, strideBytes,
+        reinterpret_cast<void*>(9 * sizeof(float)));
     glBindVertexArray(0);
     if (glGetError() != GL_NO_ERROR) {
         error = "dynamic object catalog upload failed";
@@ -447,13 +518,13 @@ bool SkyCatalogBuffers::UploadDynamicObjects(const std::vector<float>& values, s
     bufferMemoryBytes_ = static_cast<uint64_t>(starCount_) * STAR_STRIDE * sizeof(float) +
         static_cast<uint64_t>(lineVertexCount_) * LINE_VERTEX_STRIDE * sizeof(float) +
         static_cast<uint64_t>(values.size() * sizeof(float)) +
-        static_cast<uint64_t>(deepSkyObjectCount_) * DYNAMIC_OBJECT_STRIDE * sizeof(float);
+        static_cast<uint64_t>(deepSkyObjectCount_) * DEEP_SKY_OBJECT_STRIDE * sizeof(float);
     return true;
 }
 
 bool SkyCatalogBuffers::UploadDeepSkyObjects(const std::vector<float>& values, std::string& error)
 {
-    if (values.empty() || values.size() % DYNAMIC_OBJECT_STRIDE != 0) {
+    if (values.empty() || values.size() % DEEP_SKY_OBJECT_STRIDE != 0) {
         error = "deep sky object catalog stride is invalid";
         return false;
     }
@@ -461,7 +532,7 @@ bool SkyCatalogBuffers::UploadDeepSkyObjects(const std::vector<float>& values, s
     glBindBuffer(GL_ARRAY_BUFFER, deepSkyObjectVbo_);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(values.size() * sizeof(float)),
         values.data(), GL_STATIC_DRAW);
-    const GLsizei strideBytes = static_cast<GLsizei>(DYNAMIC_OBJECT_STRIDE * sizeof(float));
+    const GLsizei strideBytes = static_cast<GLsizei>(DEEP_SKY_OBJECT_STRIDE * sizeof(float));
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, strideBytes, reinterpret_cast<void*>(0));
     glEnableVertexAttribArray(1);
@@ -481,7 +552,7 @@ bool SkyCatalogBuffers::UploadDeepSkyObjects(const std::vector<float>& values, s
         error = "deep sky object catalog upload failed";
         return false;
     }
-    deepSkyObjectCount_ = static_cast<GLsizei>(values.size() / DYNAMIC_OBJECT_STRIDE);
+    deepSkyObjectCount_ = static_cast<GLsizei>(values.size() / DEEP_SKY_OBJECT_STRIDE);
     bufferMemoryBytes_ = static_cast<uint64_t>(starCount_) * STAR_STRIDE * sizeof(float) +
         static_cast<uint64_t>(lineVertexCount_) * LINE_VERTEX_STRIDE * sizeof(float) +
         static_cast<uint64_t>(dynamicObjectCount_) * DYNAMIC_OBJECT_STRIDE * sizeof(float) +

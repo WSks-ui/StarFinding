@@ -18,7 +18,8 @@ namespace starfinding {
  * 恒星每项 6 个 float：ICRS x/y/z、星等、颜色桶、稳定目录序号。
  * 星座线每个顶点 6 个 float：自身 ICRS x/y/z、同线段另一端 x/y/z。
  * 后三项让 Vertex Shader 能在任一端落到天球背面时同时丢弃整段，避免极区出现贯屏长线。
- * 太阳系与 Messier 深空目标每项 7 个 float：方向、图符、基准尺寸、选中状态和亮度；
+ * 太阳系每项 10 个 float：方向、图符、基准尺寸、选中状态、亮度、照明比例、
+ * 土星环倾角和月面明暗缘位置角；Messier 深空目录仍是原有 7 项精简记录。
  * 两者使用独立 VBO，便于页面按图层开关和交互状态分别控制，避免与停手后的 Canvas 图符重叠。
  */
 class SkyCatalogBuffers {
