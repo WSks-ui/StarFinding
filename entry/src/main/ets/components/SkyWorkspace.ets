@@ -1,3 +1,4 @@
+import { HdsTabs } from '@kit.UIDesignKit';
 import { ConnectionState, TaskStatus } from '../models';
 import {
   NormalSkyViewport,
@@ -6,10 +7,17 @@ import {
 } from '../models/NormalSkyModels';
 import { MotionTokens } from '../utils/MotionTokens';
 import { WorkspaceNavigationDock } from './WorkspaceNavigationDock';
+import {
+  HdsImmersiveMaterialSelection,
+  HdsImmersiveMaterialService
+} from '../services/HdsImmersiveMaterialService';
 
 @Component
 export struct SkyWorkspace {
   @Prop skyMode: number = 0;
+  @Prop showWorkspaceNavigation: boolean = true;
+  /** 展开 Pad 的悬浮导航胶囊位于左侧；顶部品牌控件必须避让其实际占位而不能被遮挡。 */
+  @Prop leftNavigationInset: number = 0;
   @Prop chromeVisible: boolean = true;
   @Prop overlayPanel: number = 0;
   @Prop viewportWidth: number = 600;
@@ -66,14 +74,18 @@ export struct SkyWorkspace {
   onSearchChange: (value: string) => void = (_value: string): void => {};
   onSearchSubmit: (value: string) => void = (_value: string): void => {};
   onOpenPanel: (panel: number) => void = (_panel: number): void => {};
+  onOpenPlanning: () => void = (): void => {};
   onNavigate: (section: number) => void = (_section: number): void => {};
   onImmersive: () => void = (): void => {};
   onChromeVisibleChange: (visible: boolean) => void = (_visible: boolean): void => {};
   onNoticeDismiss: () => void = (): void => {};
   onModeChange: (mode: number) => void = (_mode: number): void => {};
+  onReturnNormal: () => void = (): void => {};
   onDomeRevealChange: (level: number) => void = (_level: number): void => {};
   onEmergencyStop: () => void = (): void => {};
   onOpenPlanningLocation: () => void = (): void => {};
+
+  private readonly immersiveMaterial: HdsImmersiveMaterialSelection = HdsImmersiveMaterialService.resolve();
 
   @Builder
   private EmptyBuilder() {}
@@ -90,13 +102,18 @@ export struct SkyWorkspace {
         this.SkyBrandPill()
         this.SkySearchCapsule()
         if (!this.useBottomSheet()) this.SkyTopStatusCapsule()
+        if (this.skyMode === 0) this.SkyArExperimentCapsule()
         if (this.hasNotice() && !(this.useBottomSheet() && this.overlayPanel > 0)) this.SkyNoticeCapsule()
         if (this.overlayPanel === 0 && !(this.useBottomSheet() && this.hasNotice())) this.SkyTargetPeekCapsule()
         if (this.skyMode === 0 && this.overlayPanel === 0 && this.viewportHeight >= 480) {
           this.SkyDomeRevealCapsule()
         }
-        this.SkyNavigationDock()
-        if (!(this.useBottomSheet() && this.overlayPanel > 0)) this.SkyBottomControlCapsule()
+        if (this.showWorkspaceNavigation) {
+          this.SkyNavigationDock()
+        }
+        if (this.showWorkspaceNavigation && !(this.useBottomSheet() && this.overlayPanel > 0)) {
+          this.SkyBottomControlCapsule()
+        }
 
         if (this.skyMode === 1 && this.overlayPanel === 0) {
           this.normalControls()
@@ -143,6 +160,39 @@ export struct SkyWorkspace {
 
   @Builder
   private SkyBrandPill() {
+    HdsTabs() {
+      TabContent() {}
+        .tabBar(this.SkyBrandMaterialContent)
+    }
+    .barOverlap(true)
+    .vertical(false)
+    .barPosition(BarPosition.End)
+    .scrollable(false)
+    .barFloatingStyle({
+      barBottomMargin: 4,
+      barSideMargin: 0,
+      barWidth: {
+        smallWidth: this.brandWidth(),
+        mediumWidth: this.brandWidth(),
+        largeWidth: this.brandWidth()
+      },
+      gradientMask: { maskColor: '#00000000', maskHeight: 1 },
+      lightColor: $r('app.color.app_brand'),
+      systemMaterialEffect: {
+        materialType: this.immersiveMaterial.materialType,
+        materialLevel: this.immersiveMaterial.materialLevel
+      },
+      thermoCtrl: true
+    })
+    .width(this.brandWidth())
+    .height(60)
+    .position({ x: this.leftChromeX(), y: this.topChromeY() - 4 })
+    .transition(MotionTokens.capsule())
+  }
+
+  /** API 23 中品牌块同样由横向 HdsTabs 承载，确保材质是系统真实效果而非普通背景模糊。 */
+  @Builder
+  private SkyBrandMaterialContent() {
     Column({ space: 1 }) {
       Text('探星').fontSize(this.useBottomSheet() ? 18 : 20)
         .fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary')).width('100%')
@@ -150,36 +200,89 @@ export struct SkyWorkspace {
         Text('StarFinding').fontSize(12).fontColor($r('app.color.sky_text_tertiary')).width('100%')
       }
     }
-    .width(this.isVeryNarrow() ? 72 : (this.useBottomSheet() ? 108 : 148))
+    .width(this.brandWidth())
     .height(52)
     .padding({ left: 16, right: 16, top: 7, bottom: 7 })
-    .backgroundColor($r('app.color.sky_surface_soft'))
-    .backgroundBlurStyle(BlurStyle.Thin)
-    .border({ width: 1, color: $r('app.color.sky_border') })
-    .borderRadius($r('app.float.corner_card'))
-    .position({ x: 16, y: this.topChromeY() })
-    .transition(MotionTokens.capsule())
+    .backgroundColor(Color.Transparent)
   }
 
   @Builder
   private SkySearchCapsule() {
+    HdsTabs() {
+      TabContent() {}
+        .tabBar(this.SkySearchMaterialContent)
+    }
+    .barOverlap(true)
+    .vertical(false)
+    .barPosition(BarPosition.End)
+    .scrollable(false)
+    .barFloatingStyle({
+      barBottomMargin: 4,
+      barSideMargin: 0,
+      barWidth: {
+        smallWidth: this.searchWidth(),
+        mediumWidth: this.searchWidth(),
+        largeWidth: this.searchWidth()
+      },
+      gradientMask: { maskColor: '#00000000', maskHeight: 1 },
+      lightColor: $r('app.color.app_brand'),
+      systemMaterialEffect: {
+        materialType: this.immersiveMaterial.materialType,
+        materialLevel: this.immersiveMaterial.materialLevel
+      },
+      thermoCtrl: true
+    })
+    .width(this.searchWidth())
+    .height(60)
+    .position({ x: this.searchX(), y: this.topChromeY() - 4 })
+    .transition(MotionTokens.capsule())
+  }
+
+  /** API 23 官方 FAQ 方案：Search 作为单页签内容，由横向 HdsTabs 提供真正的系统沉浸材质。 */
+  @Builder
+  private SkySearchMaterialContent() {
     Search({ value: this.targetSearch, placeholder: '搜索天体、星座或编号' })
       .width(this.searchWidth()).height(52).textFont({ size: 14 })
       .fontColor($r('app.color.sky_text_primary'))
       .placeholderColor($r('app.color.sky_text_tertiary'))
       .searchButton('搜索', { fontSize: 14, fontColor: $r('app.color.app_brand') })
-      .backgroundColor($r('app.color.sky_surface_soft'))
-      .backgroundBlurStyle(BlurStyle.Thin)
-      .border({ width: 1, color: $r('app.color.sky_border') })
+      .backgroundColor(Color.Transparent)
       .borderRadius($r('app.float.corner_control'))
       .onChange(this.onSearchChange)
       .onSubmit(this.onSearchSubmit)
-      .position({ x: this.searchX(), y: this.topChromeY() })
-      .transition(MotionTokens.capsule())
   }
 
   @Builder
   private SkyTopStatusCapsule() {
+    HdsTabs() {
+      TabContent() {}
+        .tabBar(this.SkyTopStatusMaterialContent)
+    }
+    .barOverlap(true)
+    .vertical(false)
+    .barPosition(BarPosition.End)
+    .scrollable(false)
+    .barFloatingStyle({
+      barBottomMargin: 4,
+      barSideMargin: 0,
+      barWidth: { smallWidth: 280, mediumWidth: 280, largeWidth: 280 },
+      gradientMask: { maskColor: '#00000000', maskHeight: 1 },
+      lightColor: $r('app.color.app_brand'),
+      systemMaterialEffect: {
+        materialType: this.immersiveMaterial.materialType,
+        materialLevel: this.immersiveMaterial.materialLevel
+      },
+      thermoCtrl: true
+    })
+    .width(280)
+    .height(60)
+    .position({ x: Math.max(16, this.viewportWidth - 296), y: this.topChromeY() - 4 })
+    .transition(MotionTokens.capsule())
+  }
+
+  /** 位置与连接状态是顶部上下文的一部分，采用同一系统材质但保留原有定位入口与状态颜色。 */
+  @Builder
+  private SkyTopStatusMaterialContent() {
     Row({ space: 12 }) {
       Row({ space: 6 }) {
         Circle().width(7).height(7).fill(this.observerAvailable ? '#57C995' : '#F4BA58')
@@ -194,10 +297,29 @@ export struct SkyWorkspace {
       }
     }
     .width(280).height(52).padding({ left: 16, right: 16 })
+    .backgroundColor(Color.Transparent)
+  }
+
+  /** AR 是实验性二级功能；用明确退出入口回到稳定的普通星图，而不是重新启用旧的底部模式栏。 */
+  @Builder
+  private SkyArExperimentCapsule() {
+    Row({ space: 8 }) {
+      SymbolGlyph($r('sys.symbol.scope'))
+        .fontSize(16).fontColor([$r('app.color.app_brand')])
+      Text($r('app.string.sky_ar_experiment_badge'))
+        .fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary'))
+      Button($r('app.string.sky_ar_exit'))
+        .height(34).padding({ left: 12, right: 12 }).fontSize(11)
+        .fontColor($r('app.color.app_on_brand')).backgroundColor($r('app.color.app_brand'))
+        .borderRadius(17).onClick(this.onReturnNormal)
+    }
+    .height(52).padding({ left: 12, right: 8 })
     .backgroundColor($r('app.color.sky_surface_soft')).backgroundBlurStyle(BlurStyle.Thin)
-    .border({ width: 1, color: $r('app.color.sky_border') })
-    .borderRadius($r('app.float.corner_card'))
-    .position({ x: Math.max(16, this.viewportWidth - 296), y: this.topChromeY() })
+    .border({ width: 1, color: $r('app.color.sky_border') }).borderRadius($r('app.float.corner_card'))
+    // 原生 ARView 的 Surface 与 ArkUI 合成时层级特殊；显式置顶以保证退出操作始终可点击。
+    .zIndex(100)
+    .position({ x: Math.max(16, this.viewportWidth - (this.useBottomSheet() ? 214 : 236)),
+      y: this.topChromeY() + 60 })
     .transition(MotionTokens.capsule())
   }
 
@@ -244,7 +366,7 @@ export struct SkyWorkspace {
     .borderRadius($r('app.float.corner_card'))
     .position({ x: Math.max(16, this.viewportWidth - (this.useBottomSheet() ? 244 : 268)), y: this.topChromeY() + 60 })
     .transition(MotionTokens.capsule())
-    .onClick(() => { this.onOpenPanel(2); })
+    .onClick(this.onOpenPlanning)
   }
 
   @Builder
@@ -402,6 +524,15 @@ export struct SkyWorkspace {
 
   private topChromeY(): number {
     return this.viewportHeight < 420 ? 28 : 40;
+  }
+
+  private leftChromeX(): number {
+    return this.leftNavigationInset + 16;
+  }
+
+  private brandWidth(): number {
+    if (this.isVeryNarrow()) return 72;
+    return this.useBottomSheet() ? 108 : 148;
   }
 
   private searchWidth(): number {

@@ -33,6 +33,14 @@
       "value": "Device network addresses"
     },
     {
+      "name": "device_advanced",
+      "value": "Advanced connection settings"
+    },
+    {
+      "name": "device_advanced_detail",
+      "value": "Endpoints, QR pairing, and Harmony capability diagnostics"
+    },
+    {
       "name": "device_network_settings_detail",
       "value": "Enter the current LAN IPs before connecting after switching hotspot or router."
     },
@@ -307,6 +315,398 @@
     {
       "name": "live_observation_in_app",
       "value": "In-app live status · synced with task session"
+    },
+    {
+      "name": "nav_sky",
+      "value": "Sky"
+    },
+    {
+      "name": "nav_planning",
+      "value": "Plan"
+    },
+    {
+      "name": "nav_device",
+      "value": "Devices"
+    },
+    {
+      "name": "nav_task",
+      "value": "Tasks"
+    },
+    {
+      "name": "nav_results",
+      "value": "Results"
+    },
+    {
+      "name": "sky_experiments_title",
+      "value": "Experiments"
+    },
+    {
+      "name": "sky_ar_experiment",
+      "value": "AR finder (experimental)"
+    },
+    {
+      "name": "sky_ar_experiment_accessibility",
+      "value": "Open the AR finder experiment; the camera and pose service start only after opening it"
+    },
+    {
+      "name": "sky_ar_exit",
+      "value": "Exit AR experiment"
+    },
+    {
+      "name": "sky_ar_experiment_badge",
+      "value": "AR experiment"
+    },
+    {
+      "name": "results_title",
+      "value": "Results"
+    },
+    {
+      "name": "results_subtitle",
+      "value": "Only recorded sessions and real files are shown; no placeholder imagery or processing data is fabricated."
+    },
+    {
+      "name": "results_empty_title",
+      "value": "No results to review yet"
+    },
+    {
+      "name": "results_empty_detail",
+      "value": "Once a capture finishes and the gateway returns files, RAW, stack, and enhancement records appear here."
+    },
+    {
+      "name": "results_session",
+      "value": "Sessions"
+    },
+    {
+      "name": "results_product_unit",
+      "value": "files"
+    },
+    {
+      "name": "results_products",
+      "value": "Recorded products"
+    },
+    {
+      "name": "results_session_without_products",
+      "value": "This session has not returned any available files."
+    },
+    {
+      "name": "results_select_product",
+      "value": "Choose a file to view"
+    },
+    {
+      "name": "results_no_preview",
+      "value": "This file has no displayable image preview"
+    },
+    {
+      "name": "results_provenance",
+      "value": "Processing provenance"
+    },
+    {
+      "name": "results_target",
+      "value": "Target"
+    },
+    {
+      "name": "results_frames",
+      "value": "Completed frames"
+    },
+    {
+      "name": "results_plate_solve",
+      "value": "Plate solves"
+    },
+    {
+      "name": "results_drift_correction",
+      "value": "Drift corrections"
+    },
+    {
+      "name": "results_updated_at",
+      "value": "Last recorded"
+    },
+    {
+      "name": "results_advanced",
+      "value": "Advanced settings"
+    },
+    {
+      "name": "results_ai_note",
+      "value": "Cloud enhancement is used only by an explicitly enabled service; it never generates, removes, or moves celestial objects."
+    },
+    {
+      "name": "results_ai_endpoint",
+      "value": "Cloud enhancement endpoint"
+    },
+    {
+      "name": "results_ai_token",
+      "value": "Access token (optional)"
+    },
+    {
+      "name": "results_ai_not_configured",
+      "value": "Not configured"
+    },
+    {
+      "name": "results_ai_apply",
+      "value": "Apply"
+    },
+    {
+      "name": "results_product_raw",
+      "value": "RAW original"
+    },
+    {
+      "name": "results_product_jpeg",
+      "value": "JPEG preview"
+    },
+    {
+      "name": "results_product_stack",
+      "value": "Local stack"
+    },
+    {
+      "name": "results_product_ai",
+      "value": "Constrained enhancement"
+    },
+    {
+      "name": "results_product_timelapse",
+      "value": "Timelapse"
+    },
+    {
+      "name": "results_product_file",
+      "value": "Output file"
+    },
+    {
+      "name": "planning_workspace_title",
+      "value": "Night observing workspace"
+    },
+    {
+      "name": "planning_workspace_subtitle",
+      "value": "Compare target windows and priorities across the night."
+    },
+    {
+      "name": "planning_night_overview",
+      "value": "Night overview"
+    },
+    {
+      "name": "planning_workspace_hint",
+      "value": "Review the whole night before opening a target's capture details."
+    },
+    {
+      "name": "planning_overview_targets",
+      "value": "Planned targets"
+    },
+    {
+      "name": "planning_overview_available",
+      "value": "Recommended"
+    },
+    {
+      "name": "planning_overview_attention",
+      "value": "Needs attention"
+    },
+    {
+      "name": "planning_workspace_empty_detail",
+      "value": "Add targets from the sky map to compare observing opportunities for the whole night here."
+    },
+    {
+      "name": "planning_timeline",
+      "value": "Night timeline"
+    },
+    {
+      "name": "planning_timeline_hint",
+      "value": "Ordered by recommended capture window; scores help compare priority."
+    },
+    {
+      "name": "planning_timeline_empty",
+      "value": "Add planned targets to see their recommended capture windows across the night."
+    },
+    {
+      "name": "planning_share_current_target",
+      "value": "Share current target"
+    },
+    {
+      "name": "planning_timeline_active",
+      "value": "Viewing"
+    },
+    {
+      "name": "planning_timeline_unavailable",
+      "value": "No usable window"
+    },
+    {
+      "name": "xiaoyi_agent_title",
+      "value": "Xiaoyi sky guide"
+    },
+    {
+      "name": "demo_version_notice_title",
+      "value": "Demo version"
+    },
+    {
+      "name": "demo_version_notice_message",
+      "value": "For the best experience, use a tablet."
+    },
+    {
+      "name": "demo_version_notice_confirm",
+      "value": "Got it"
+    },
+    {
+      "name": "xiaoyi_agent_open",
+      "value": "Open Xiaoyi sky guide"
+    },
+    {
+      "name": "xiaoyi_agent_ready_detail",
+      "value": "Passes public facts about this target to the system Xiaoyi agent for text or voice follow-up."
+    },
+    {
+      "name": "xiaoyi_agent_context_note",
+      "value": "Only its name, type, designation, and constellation are prefilled; no location, device state, photos, or credentials are sent."
+    },
+    {
+      "name": "xiaoyi_agent_checking",
+      "value": "Checking Xiaoyi agent service…"
+    },
+    {
+      "name": "xiaoyi_agent_not_configured",
+      "value": "No Xiaoyi platform agentId is configured. The sky map and other features remain available."
+    },
+    {
+      "name": "xiaoyi_agent_context_unavailable",
+      "value": "The application context is not ready. Return and try again."
+    },
+    {
+      "name": "xiaoyi_agent_device_unsupported",
+      "value": "This device or system does not support the Xiaoyi agent."
+    },
+    {
+      "name": "xiaoyi_agent_privacy_required",
+      "value": "Accept the Xiaoyi privacy agreement in system settings first."
+    },
+    {
+      "name": "xiaoyi_agent_huawei_id_required",
+      "value": "Sign in to your HUAWEI ID before using the Xiaoyi agent."
+    },
+    {
+      "name": "xiaoyi_agent_network_unavailable",
+      "value": "Network is unavailable, so the Xiaoyi agent cannot connect."
+    },
+    {
+      "name": "xiaoyi_agent_configuration_invalid",
+      "value": "The agent configuration or associated-app verification did not pass."
+    },
+    {
+      "name": "xiaoyi_agent_unavailable_for_app",
+      "value": "The Xiaoyi sky guide is still getting ready and cannot be opened yet. Please try again later; the sky map and other features remain available."
+    },
+    {
+      "name": "xiaoyi_agent_internal_error",
+      "value": "The Xiaoyi agent is temporarily unavailable. Try again later."
+    },
+    {
+      "name": "device_manual_slew_title",
+      "value": "Safe manual slew"
+    },
+    {
+      "name": "device_manual_slew_instruction",
+      "value": "Hold a direction to move; release to stop"
+    },
+    {
+      "name": "device_manual_slew_ready",
+      "value": "Ready to hold"
+    },
+    {
+      "name": "device_manual_slew_rate",
+      "value": "Slew rate"
+    },
+    {
+      "name": "device_manual_slew_rate_fine",
+      "value": "Fine"
+    },
+    {
+      "name": "device_manual_slew_rate_demo",
+      "value": "Demo"
+    },
+    {
+      "name": "device_manual_slew_rate_fine_detail",
+      "value": "Use this low rate first to verify direction and response."
+    },
+    {
+      "name": "device_manual_slew_rate_demo_detail",
+      "value": "Medium rate for visible movement; use only after clearing nearby obstacles."
+    },
+    {
+      "name": "device_manual_slew_north",
+      "value": "North"
+    },
+    {
+      "name": "device_manual_slew_south",
+      "value": "South"
+    },
+    {
+      "name": "device_manual_slew_east",
+      "value": "East"
+    },
+    {
+      "name": "device_manual_slew_west",
+      "value": "West"
+    },
+    {
+      "name": "device_manual_slew_stop",
+      "value": "Stop now"
+    },
+    {
+      "name": "device_manual_slew_safety_limit",
+      "value": "Maximum 3 seconds per hold; releasing, leaving the page, or backgrounding stops movement."
+    },
+    {
+      "name": "device_manual_slew_available",
+      "value": "Manual slew is ready. Clear the mount surroundings before holding a direction."
+    },
+    {
+      "name": "device_manual_slew_locked_simulation",
+      "value": "Simulation mode never sends manual slew commands to the real mount."
+    },
+    {
+      "name": "device_manual_slew_locked_task",
+      "value": "Safe manual slew is locked while a capture task is active."
+    },
+    {
+      "name": "device_manual_slew_locked_connection",
+      "value": "Connect the mount and complete its connection checks first."
+    },
+    {
+      "name": "device_manual_slew_locked_coordinate",
+      "value": "The TOPOCENTRIC coordinate-mode check must pass first."
+    },
+    {
+      "name": "device_manual_slew_locked_home",
+      "value": "Home both axes before using safe manual slew."
+    },
+    {
+      "name": "device_manual_slew_locked_time",
+      "value": "Sync the observing site and device time before using safe manual slew."
+    },
+    {
+      "name": "device_manual_slew_locked_tracking",
+      "value": "Stop sidereal tracking before using safe manual slew."
+    },
+    {
+      "name": "device_manual_slew_locked_motion",
+      "value": "The mount is already moving, so safe manual slew is locked."
+    },
+    {
+      "name": "device_manual_slew_locked_operation",
+      "value": "Another device operation is still completing."
+    },
+    {
+      "name": "device_manual_slew_active_north",
+      "value": "Slewing north"
+    },
+    {
+      "name": "device_manual_slew_active_south",
+      "value": "Slewing south"
+    },
+    {
+      "name": "device_manual_slew_active_east",
+      "value": "Slewing east"
+    },
+    {
+      "name": "device_manual_slew_active_west",
+      "value": "Slewing west"
+    },
+    {
+      "name": "xiaoyi_agent_retry",
+      "value": "Check again"
     }
   ]
 }

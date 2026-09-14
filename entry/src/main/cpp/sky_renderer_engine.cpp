@@ -9,12 +9,16 @@
 #include <hilog/log.h>
 
 #include <algorithm>
+#include <chrono>
 
 namespace starfinding {
 namespace {
 
 constexpr unsigned int SKY_LOG_DOMAIN = 0x3900;
 constexpr const char* SKY_LOG_TAG = "StarFindingSky";
+// 触控事件在高刷设备上可达 90/120Hz；原生表面只需在显示节奏消费最后一个快照。
+// 保持 60Hz 上限既能跟手，也避免每个输入事件都触发一次 eglSwapBuffers。
+constexpr auto SKY_PRESENT_INTERVAL = std::chrono::microseconds(16667);
 
 const char* GlText(GLenum name)
 {
@@ -223,6 +227,7 @@ void SkyRendererEngine::RenderLoop()
     bool catalogReadyLogged = false;
     bool dynamicCatalogReadyLogged = false;
     bool deepSkyCatalogReadyLogged = false;
+    std::chrono::steady_clock::time_point nextPresentationAt = std::chrono::steady_clock::now();
     while (true) {
         uint64_t width = 1;
         uint64_t height = 1;
@@ -239,6 +244,12 @@ void SkyRendererEngine::RenderLoop()
         uint64_t pendingDeepSkyObjectRevision = 0;
         {
             std::unique_lock<std::mutex> lock(mutex_);
+            // 渲染线程在冷却期内只等待，不提前消费中间快照。新的输入会覆盖 latestFrame_，
+            // 到下一个显示帧只绘制最终视口，避免滑动时积累 GPU 命令和交换缓冲请求。
+            while (running_ && renderRequested_ &&
+                std::chrono::steady_clock::now() < nextPresentationAt) {
+                condition_.wait_until(lock, nextPresentationAt);
+            }
             condition_.wait(lock, [this]() { return !running_ || renderRequested_; });
             if (!running_) {
                 break;
@@ -376,6 +387,7 @@ void SkyRendererEngine::RenderLoop()
                 "surface %{public}s swap failed: %{public}s", surfaceId_.c_str(), error.c_str());
             break;
         }
+        nextPresentationAt = std::chrono::steady_clock::now() + SKY_PRESENT_INTERVAL;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             ++status_.renderedFrames;

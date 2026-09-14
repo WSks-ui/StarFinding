@@ -49,6 +49,7 @@ export default class EntryAbility extends UIAbility {
         navigationBarContentColor: '#FFFFFFFF',
         isStatusBarLightIcon: true,
         isNavigationBarLightIcon: true
+
       });
     } catch (error) {
       throw new Error(`沉浸窗口配置失败：${error}`);

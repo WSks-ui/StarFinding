@@ -1,7 +1,6 @@
 import {
   NormalSkyViewport,
-  SkyLayerVisibility,
-  SkyMapOrientation
+  SkyLayerVisibility
 } from '../models/NormalSkyModels';
 import {
   SkyBackdropMode,
@@ -27,7 +26,6 @@ export struct NormalSkyControls {
   onResetNorth: () => void = (): void => {};
   onZoomIn: () => void = (): void => {};
   onZoomOut: () => void = (): void => {};
-  onToggleOrientation: () => void = (): void => {};
   onTogglePanel: () => void = (): void => {};
   onFieldOfViewChange: (fieldOfViewDegrees: number) => void =
     (_fieldOfViewDegrees: number): void => {};
@@ -35,6 +33,8 @@ export struct NormalSkyControls {
     (_layer: number, _enabled: boolean): void => {};
   onBackdropModeChange: (mode: SkyBackdropMode) => void =
     (_mode: SkyBackdropMode): void => {};
+  /** AR 只从工具面板按需进入，避免普通星图启动或导航切换时初始化前摄。 */
+  onOpenArExperiment: () => void = (): void => {};
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
@@ -81,6 +81,17 @@ export struct NormalSkyControls {
                 .fontSize(10).fontColor($r('app.color.sky_text_tertiary')).width('100%')
             }
           }
+          Column({ space: 4 }) {
+            Text($r('app.string.sky_experiments_title'))
+              .fontSize(11).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_secondary'))
+            Button($r('app.string.sky_ar_experiment'))
+              .width('100%').height(34).fontSize(11)
+              .fontColor($r('app.color.sky_text_primary'))
+              .backgroundColor($r('app.color.app_surface_primary')).borderRadius(17)
+              .accessibilityText($r('app.string.sky_ar_experiment_accessibility'))
+              .onClick(this.onOpenArExperiment)
+          }
+          .width('100%')
           Column({ space: 4 }) {
             Row() {
               Text($r('app.string.normal_sky_field_of_view')).fontSize(11)
@@ -141,11 +152,6 @@ export struct NormalSkyControls {
           .width(44).height(44).fontSize(22).fontColor($r('app.color.sky_text_primary'))
           .backgroundColor($r('app.color.sky_surface')).borderRadius(22)
           .onClick(this.onZoomOut)
-        Button(this.viewport.orientation === SkyMapOrientation.EQUATORIAL_NORTH_UP ? '地平' : '赤道')
-          .width(52).height(44).fontSize(11).fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.sky_text_primary'))
-          .backgroundColor($r('app.color.sky_surface')).borderRadius(22)
-          .onClick(this.onToggleOrientation)
         Button() {
           SymbolGlyph($r('sys.symbol.adjustment')).fontSize(20)
             .fontColor([this.panelOpen ? $r('app.color.app_brand') : $r('app.color.sky_text_primary')])

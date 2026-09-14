@@ -37,6 +37,7 @@ import nativeSkyRenderCoordinatorTest from './NativeSkyRenderCoordinator.test';
 import planningCoordinatorTest from './PlanningCoordinator.test';
 import deviceConnectionCoordinatorTest from './DeviceConnectionCoordinator.test';
 import taskSessionCoordinatorTest from './TaskSessionCoordinator.test';
+import onStepManualSlewTest from './OnStepManualSlew.test';
 
 export default function testsuite() {
   starFindingCoreTest();
@@ -78,4 +79,5 @@ export default function testsuite() {
   planningCoordinatorTest();
   deviceConnectionCoordinatorTest();
   taskSessionCoordinatorTest();
+  onStepManualSlewTest();
 }

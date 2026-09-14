@@ -488,8 +488,16 @@ export interface PlanningTargetSummary {
   targetName: string;
   designation: string;
   included: boolean;
+  /** 纯天文可见窗口，仅用于当前目标详情和离线天文判断，不得当作推荐拍摄排程。 */
   bestWindowStartAtMs?: number;
   bestWindowEndAtMs?: number;
+  /** 整晚工作台只依据这一组真实推荐拍摄时段排列目标。 */
+  recommendedCaptureStartAtMs?: number;
+  recommendedCaptureEndAtMs?: number;
+  recommendedCapturePeakAtMs?: number;
+  recommendedCaptureDurationMinutes?: number;
+  recommendedCaptureAstronomyOnly?: boolean;
+  recommendedCaptureUnavailableReason: string;
   astronomyScore?: number;
   overallScore?: number;
   recommendation: OutingRecommendation;

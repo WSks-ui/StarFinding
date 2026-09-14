@@ -29,6 +29,29 @@ Astronomy Engine is licensed under the MIT License. The application uses it enti
 a narrow numeric JavaScript bridge; no ephemeris data or executable code is downloaded at runtime.
 The complete license text is retained beside the vendored source as `LICENSE.txt`.
 
+## MediaPipe Hands Lite model assets
+
+The offline hand-gesture pipeline bundles the following MediaPipe model assets:
+
+- `palm_detection_lite.tflite`, source SHA-256
+  `E9A4AADDF90DDA56A87235303CF00E4C2D3FB28725F68FD88772997DAC905C18`.
+- `hand_landmark_lite.tflite`, source SHA-256
+  `D7FDE8AC11F8CE03F8663775BFC323F4FC9F2A38062B4F4EFA142874EF5B2A48`.
+
+The source assets are distributed by the MediaPipe project under the Apache License 2.0. They were
+converted offline with MindSpore Lite Converter 2.4.1 and are packaged as:
+
+- `entry/src/main/resources/rawfile/models/palm_detection_lite.ms`, SHA-256
+  `CB498EDDE8EB8B478EB36580F6D44EAD2D9EC66B9A5FCDBE016805C9978723F8`.
+- `entry/src/main/resources/rawfile/models/hand_landmark_lite.ms`, SHA-256
+  `AECF20C97D4DFEBF95B2D587D3EA93C740AC8A0897EC47EB20787EDF25BE6029`.
+
+The application performs inference entirely offline through the HarmonyOS MindSpore Lite API. Model
+origin, input shapes, maximum hand count, converter version and checksums are also recorded in
+`entry/src/main/resources/rawfile/hand_model_manifest.json`. A missing model, an unexpected tensor
+shape or a runtime initialization error keeps gesture control disabled instead of producing simulated
+landmarks.
+
 ## ESO/S. Brunier visible-light all-sky image
 
 The optional photography backdrop in

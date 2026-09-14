@@ -2,7 +2,7 @@
 
 ```text
                          USB
-Canon EOS R7 <--------------------------> Raspberry Pi 5
+Canon EOS R7 <--------------------------> Linux 网关电脑
                                               |
                               AP: StarScope / 10.42.0.1/24 / DHCP
                                               |
@@ -20,7 +20,7 @@ Canon EOS R7 <--------------------------> Raspberry Pi 5
 - Pad 和 OnStepX 都作为 station 接入，Pad 使用普通 DHCP 动态租约；
 - R7 只通过 USB 接树莓派，避免相机热点抢占 Pad 的 Wi-Fi；
 - OnStepX 固件保持 DHCP，不硬编码地址；在 NetworkManager 共享网络中按 MAC 保留 `10.42.0.20`；
-- Pad 优先使用 `starfinding-mount.local`，mDNS 失败时回退到 `10.42.0.20`；
+- 默认比赛网络使用 `StarScope` 固定约定；若使用 Windows/安卓热点，Pad 在“设备网络地址”中保存实际的 OnStepX 与 Linux 网关 IPv4 地址后再检测；
 - TCP `9999` 仅允许 `StarScope` 内网访问，不映射公网；
 - FastAPI 网关和增强服务分别使用 `http://10.42.0.1:8000`、`http://10.42.0.1:8080`，以 systemd 或 Docker 自动重启；
 - ModelArts/OBS 是可选上行链路，断网时拍摄、原图保存和本地增强仍能完成。

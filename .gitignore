@@ -1,4 +1,4 @@
-/node_modules
+﻿/node_modules
 /oh_modules
 /local.properties
 /.idea
@@ -11,6 +11,8 @@
 **/.test
 /.appanalyzer
 /.artifacts
+/artifacts
+/data
 /gateway/data
 /gateway/.venv
 /gateway/__pycache__

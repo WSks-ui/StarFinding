@@ -17,6 +17,24 @@ enum LX200ResponseMode {
   NO_RESPONSE = 'none'
 }
 
+/** 手动点动方向只描述赤道仪两轴，不复用屏幕坐标，避免横竖屏旋转改变机械方向。 */
+export enum ManualSlewDirection {
+  NONE = 'none',
+  NORTH = 'north',
+  SOUTH = 'south',
+  EAST = 'east',
+  WEST = 'west'
+}
+
+/**
+ * 精细档对应 LX200 :RC#，演示档对应 :RM#。不开放最高速 :RS#，
+ * 防止比赛现场因负载、减速比或固件速度配置不同而产生过大的瞬时位移。
+ */
+export enum ManualSlewRate {
+  FINE = 'fine',
+  DEMO = 'demo'
+}
+
 type CommandResolve = (response: string) => void;
 type CommandReject = (reason: Error) => void;
 export type MountStateListener = (state: MountState) => void;
@@ -50,6 +68,9 @@ export class OnStepLX200Client {
   // :Q# 只停止 GOTO/导向，不会关闭恒星时跟踪；软件急停必须同时发送 :Td#。
   static readonly EMERGENCY_STOP_COMMAND: string = ':Td#:Q#:Q#';
   static readonly COORDINATE_MODE_QUERY_COMMAND: string = ':GXEE#';
+  static readonly DATE_TIME_READY_QUERY_COMMAND: string = ':GX89#';
+  static readonly MANUAL_SLEW_WAKE_COMMAND: string = ':Te#';
+  static readonly MANUAL_SLEW_STANDBY_COMMAND: string = ':Td#';
   static readonly MAX_TARGET_AGE_MS: number = 30000;
   static readonly MAX_OBSERVER_SYNC_AGE_MS: number = 120000;
   private tcpSocket: socket.TCPSocket | undefined = undefined;
@@ -61,6 +82,15 @@ export class OnStepLX200Client {
   private coordinateModeVerified: boolean = false;
   private coordinateModeResponse: string = '';
   private syncedObserver: ObserverState | undefined = undefined;
+  private manualSlewDirection: ManualSlewDirection = ManualSlewDirection.NONE;
+  /**
+   * 当前比赛固件使用 MOUNT_ENABLE_IN_STANDBY=OFF、TRACK_AUTOSTART=OFF，上电后驱动器默认关闭。
+   * OnStepX 没有独立的“只唤醒驱动器”LX200 命令，因此首次点动前需要 Te -> Td：Te 使能两轴，
+   * Td 立即停止恒星时跟踪，但两轴驱动仍保持使能。连接断开或急停后必须重新确认，不能沿用旧值。
+   */
+  private manualSlewDriversPrepared: boolean = false;
+  /** 处理“按下后立即松开”时并发的 Socket Promise，迟到的启动结果不得恢复运动状态。 */
+  private manualSlewGeneration: number = 0;
   private state: MountState = {
     connection: ConnectionState.DISCONNECTED,
     host: '',
@@ -126,6 +156,10 @@ export class OnStepLX200Client {
     };
   }
 
+  getManualSlewDirection(): ManualSlewDirection {
+    return this.manualSlewDirection;
+  }
+
   async connect(host: string = OnStepLX200Client.DEFAULT_HOST,
     port: number = OnStepLX200Client.DEFAULT_PORT, timeoutMs: number = 5000): Promise<void> {
     if (this.tcpSocket !== undefined) {
@@ -157,6 +191,7 @@ export class OnStepLX200Client {
       this.coordinateModeVerified = false;
       this.coordinateModeResponse = '';
       this.syncedObserver = undefined;
+      this.manualSlewDriversPrepared = false;
       try {
         await this.verifyCoordinateMode();
       } catch (verificationError) {
@@ -179,10 +214,21 @@ export class OnStepLX200Client {
 
   async disconnect(): Promise<void> {
     const client: socket.TCPSocket | undefined = this.tcpSocket;
+    if (client !== undefined && this.manualSlewDirection !== ManualSlewDirection.NONE) {
+      try {
+        // 主动断开前先发停止，不能依赖 TCP 断开后固件自行结束连续点动。
+        await this.stopManualSlew(this.manualSlewDirection);
+      } catch (error) {
+        // 即使停止包发送失败也必须继续释放失效连接，物理急停仍是最终安全边界。
+      }
+    }
     this.tcpSocket = undefined;
     this.coordinateModeVerified = false;
     this.coordinateModeResponse = '';
     this.syncedObserver = undefined;
+    this.manualSlewDriversPrepared = false;
+    this.manualSlewGeneration++;
+    this.manualSlewDirection = ManualSlewDirection.NONE;
     this.rejectAllCommands('赤道仪连接已断开');
     if (client !== undefined) {
       client.off('message');
@@ -211,7 +257,8 @@ export class OnStepLX200Client {
     }
     // OnStepX Status.command.cpp 明确定义：N=当前无 GOTO、h=正在回零、I=正在停放。
     // 状态串还会随配置增加字符，因此这里只判断固件中稳定的核心标志。
-    this.state.slewing = !statusText.includes('N') || statusText.includes('h') || statusText.includes('I');
+    this.state.slewing = this.manualSlewDirection !== ManualSlewDirection.NONE ||
+      !statusText.includes('N') || statusText.includes('h') || statusText.includes('I');
     this.state.parked = statusText.includes('P');
     this.state.homed = statusText.includes('H');
     if (statusText.includes('n')) {
@@ -279,6 +326,8 @@ export class OnStepLX200Client {
     if (result !== '1') {
       throw new Error('OnStepX 未能启动跟踪');
     }
+    // :Te# 成功后两路驱动器已经使能；后续停止跟踪不会重新关闭驱动器。
+    this.manualSlewDriversPrepared = true;
     this.state.trackingMode = mode;
     this.touchState();
   }
@@ -288,8 +337,85 @@ export class OnStepLX200Client {
     if (result !== '1') {
       throw new Error('OnStepX 未能停止跟踪');
     }
+    this.manualSlewDriversPrepared = true;
     this.state.trackingMode = TrackingMode.STOPPED;
     this.touchState();
+  }
+
+  /**
+   * 启动一次按住式点动。速率与方向合并成同一个 TCP 写入，保证松手停止不会越过
+   * 尚在普通查询队列中等待的启动命令。调用方仍须实现最长按住时间与 UI 安全互锁。
+   */
+  async startManualSlew(direction: ManualSlewDirection,
+    rate: ManualSlewRate = ManualSlewRate.FINE): Promise<void> {
+    if (direction === ManualSlewDirection.NONE) {
+      throw new Error('手动点动缺少有效方向');
+    }
+    if (!this.coordinateModeVerified) {
+      throw new Error('OnStepX 未确认 TOPOCENTRIC 坐标模式，点动已锁定');
+    }
+    // :GU# 的 H 只表示“当前恰在 Home 坐标”，离开零位后立即消失，并非“曾完成回零”的证明。
+    // 人工短点动允许用于回零前调整位置；严格日期时间门禁由 prepareManualSlewDrivers() 的 GX89 负责。
+    if (this.state.parked) {
+      throw new Error('赤道仪处于停放状态，点动已锁定');
+    }
+    if (this.state.trackingMode !== TrackingMode.STOPPED) {
+      throw new Error('请先停止跟踪，再执行手动点动');
+    }
+    if (this.state.slewing && this.manualSlewDirection === ManualSlewDirection.NONE) {
+      throw new Error('赤道仪正在执行其他运动，点动已锁定');
+    }
+    if (this.manualSlewDirection !== ManualSlewDirection.NONE &&
+      this.manualSlewDirection !== direction) {
+      await this.stopManualSlew(this.manualSlewDirection);
+    }
+    const generation: number = ++this.manualSlewGeneration;
+    const driversReady: boolean = await this.prepareManualSlewDrivers(generation);
+    if (!driversReady || generation !== this.manualSlewGeneration) {
+      return;
+    }
+    const command: string = OnStepLX200Client.manualSlewStartCommand(direction, rate);
+    await this.sendImmediate(command);
+    if (generation !== this.manualSlewGeneration) {
+      // 停止写入已在启动写入之后提交；这里只阻止迟到 Promise 污染客户端状态。
+      return;
+    }
+    this.manualSlewDirection = direction;
+    this.state.slewing = true;
+    this.state.parked = false;
+    this.touchState();
+  }
+
+  /**
+   * 停止命令直接写入 Socket，不排在赤经、赤纬或状态轮询之后。方向停止后再补发 :Q#，
+   * 即使触摸取消事件丢失过一次，也不会留下另一轴继续运动。
+   */
+  async stopManualSlew(direction: ManualSlewDirection = ManualSlewDirection.NONE): Promise<void> {
+    const activeDirection: ManualSlewDirection = direction === ManualSlewDirection.NONE ?
+      this.manualSlewDirection : direction;
+    const assumedSlewing: boolean = this.state.slewing ||
+      this.manualSlewDirection !== ManualSlewDirection.NONE;
+    this.manualSlewGeneration++;
+    this.manualSlewDirection = ManualSlewDirection.NONE;
+    this.state.slewing = false;
+    const client: socket.TCPSocket | undefined = this.tcpSocket;
+    if (client === undefined || !this.isConnected()) {
+      this.touchState();
+      return;
+    }
+    try {
+      await client.send({
+        data: OnStepLX200Client.manualSlewStopCommand(activeDirection),
+        encoding: 'UTF-8'
+      });
+      this.touchState();
+    } catch (error) {
+      // 停止写入失败时不能向上层谎报静止；保留运动假设，要求用户重试或使用物理急停。
+      this.state.slewing = assumedSlewing;
+      this.state.lastError = `手动点动停止命令发送失败：${error}`;
+      this.touchState();
+      throw new Error(this.state.lastError);
+    }
   }
 
   async home(): Promise<void> {
@@ -314,6 +440,8 @@ export class OnStepLX200Client {
     // 急停不能排在状态轮询或 GOTO 后面。先拒绝当前及待发命令，再直接写入同一 TCP 通道。
     // :Td# 的单字符回包此时没有活动请求承接，会由 onSocketMessage 安全丢弃。
     this.rejectAllCommands('任务已被用户急停');
+    this.manualSlewDirection = ManualSlewDirection.NONE;
+    this.manualSlewDriversPrepared = false;
     try {
       await client.send({ data: OnStepLX200Client.EMERGENCY_STOP_COMMAND, encoding: 'UTF-8' });
     } catch (error) {
@@ -503,6 +631,9 @@ export class OnStepLX200Client {
     this.coordinateModeVerified = false;
     this.coordinateModeResponse = '';
     this.syncedObserver = undefined;
+    this.manualSlewDriversPrepared = false;
+    this.manualSlewGeneration++;
+    this.manualSlewDirection = ManualSlewDirection.NONE;
     this.rejectAllCommands(message);
     this.setConnectionState(ConnectionState.ERROR, message);
   }
@@ -519,6 +650,75 @@ export class OnStepLX200Client {
     for (let index: number = 0; index < this.listeners.length; index++) {
       this.listeners[index](snapshot);
     }
+  }
+
+  private async sendImmediate(command: string): Promise<void> {
+    const client: socket.TCPSocket | undefined = this.tcpSocket;
+    if (client === undefined || !this.isConnected()) {
+      throw new Error('赤道仪尚未连接');
+    }
+    try {
+      await client.send({ data: command, encoding: 'UTF-8' });
+    } catch (error) {
+      this.state.lastError = `LX200 立即命令发送失败：${error}`;
+      this.touchState();
+      throw new Error(this.state.lastError);
+    }
+  }
+
+  /**
+   * 为冷启动后的第一次点动建立驱动使能状态。
+   *
+   * 不能只根据 :GU# 中的 H 判断就绪：H 仅表示当前坐标在 Home。GX89=0 才证明严格限位所需的
+   * 日期和时间已经准备好。Te 会短暂进入恒星时跟踪，随后必须等待 Td 的成功回包再允许方向命令；
+   * 若用户在任一等待阶段松手，generation 会阻止迟到的方向命令启动机械运动。
+   */
+  private async prepareManualSlewDrivers(generation: number): Promise<boolean> {
+    if (this.manualSlewDriversPrepared) return true;
+    const dateTimeReady: string = await this.enqueue(
+      OnStepLX200Client.DATE_TIME_READY_QUERY_COMMAND, LX200ResponseMode.SINGLE_CHARACTER, 2500);
+    if (dateTimeReady !== '0') {
+      throw new Error('OnStepX 日期和时间尚未就绪，请先同步地点和设备时间');
+    }
+    if (generation !== this.manualSlewGeneration) return false;
+
+    const wakeResult: string = await this.enqueue(
+      OnStepLX200Client.MANUAL_SLEW_WAKE_COMMAND, LX200ResponseMode.SINGLE_CHARACTER, 2500);
+    if (wakeResult !== '1') {
+      throw new Error('OnStepX 未能唤醒赤道仪驱动器');
+    }
+
+    // 即使按下后立即松手，也必须执行 Td，不能把 Te 启动的恒星时跟踪留在后台。
+    const standbyResult: string = await this.enqueue(
+      OnStepLX200Client.MANUAL_SLEW_STANDBY_COMMAND, LX200ResponseMode.SINGLE_CHARACTER, 2500);
+    if (standbyResult !== '1') {
+      try {
+        await this.sendImmediate(OnStepLX200Client.EMERGENCY_STOP_COMMAND);
+      } catch (stopError) {
+        // 下面仍抛出准备失败；上层会保守显示失败并允许用户使用物理急停。
+      }
+      throw new Error('OnStepX 驱动器已唤醒，但未能确认停止跟踪');
+    }
+    this.manualSlewDriversPrepared = true;
+    this.state.trackingMode = TrackingMode.STOPPED;
+    return generation === this.manualSlewGeneration;
+  }
+
+  static manualSlewStartCommand(direction: ManualSlewDirection, rate: ManualSlewRate): string {
+    const rateCommand: string = rate === ManualSlewRate.FINE ? ':RC#' : ':RM#';
+    if (direction === ManualSlewDirection.NORTH) return `${rateCommand}:Mn#`;
+    if (direction === ManualSlewDirection.SOUTH) return `${rateCommand}:Ms#`;
+    if (direction === ManualSlewDirection.EAST) return `${rateCommand}:Me#`;
+    if (direction === ManualSlewDirection.WEST) return `${rateCommand}:Mw#`;
+    throw new Error('无法为 NONE 方向生成点动命令');
+  }
+
+  static manualSlewStopCommand(direction: ManualSlewDirection): string {
+    if (direction === ManualSlewDirection.NORTH) return ':Qn#:Q#';
+    if (direction === ManualSlewDirection.SOUTH) return ':Qs#:Q#';
+    if (direction === ManualSlewDirection.EAST) return ':Qe#:Q#';
+    if (direction === ManualSlewDirection.WEST) return ':Qw#:Q#';
+    return ':Q#';
   }
 
   private validateMotionCoordinate(coordinate: MountTargetCoordinate): void {
@@ -559,7 +759,9 @@ export class OnStepLX200Client {
 
   private static isProtectedMotionCommand(command: string): boolean {
     return command.startsWith(':Sr') || command.startsWith(':Sd') || command === ':MS#' ||
-      command === ':CM#' || command === ':CS#';
+      command === ':CM#' || command === ':CS#' || command === ':Mn#' || command === ':Ms#' ||
+      command === ':Me#' || command === ':Mw#' || command === ':RG#' || command === ':RC#' ||
+      command === ':RM#' || command === ':RS#';
   }
 
   static parseRightAscension(text: string): number | undefined {

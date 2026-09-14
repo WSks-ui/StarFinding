@@ -48,3 +48,5 @@ export * from './LiveObservationService';
 export * from './SkySurveyBackdropMath';
 export * from './SkySurveyBackdropService';
 export * from './SkySurveyMeshProjectionService';
+export * from './AppLayoutService';
+export * from './XiaoyiAgentService';

@@ -1,12 +1,26 @@
 {
   "app": {
-    "signingConfigs": [],
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "C:\\Users\\v2383\\.ohos\\config\\default_StarFinding_2469y5Gec_9QZtIJ2gocSGEQzQSs1mBopFCm2WCh_1A=.cer",
+          "keyAlias": "debugKey",
+          "keyPassword": "0000001B5343A13E07DF5D3ED7DF5F713C70A849DE1C66CC3A58001F5699EC583E23540926357FB7B652DD",
+          "profile": "C:\\Users\\v2383\\.ohos\\config\\default_StarFinding_2469y5Gec_9QZtIJ2gocSGEQzQSs1mBopFCm2WCh_1A=.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "C:\\Users\\v2383\\.ohos\\config\\default_StarFinding_2469y5Gec_9QZtIJ2gocSGEQzQSs1mBopFCm2WCh_1A=.p12",
+          "storePassword": "0000001B7E866645DC8F63356781C19CE19D2D929BEDC82816116E92EE8A8838F5765545BAF3F47E982DD8"
+        }
+      }
+    ],
     "products": [
       {
         "name": "default",
         "signingConfig": "default",
-        "targetSdkVersion": "6.0.2(22)",
-        "compatibleSdkVersion": "6.0.2(22)",
+        "targetSdkVersion": "6.1.0(23)",
+        "compatibleSdkVersion": "6.1.0(23)",
         "runtimeOS": "HarmonyOS",
         "buildOption": {
           "strictMode": {

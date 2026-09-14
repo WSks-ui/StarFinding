@@ -12,6 +12,7 @@ import {
   MountReadinessInput,
   MountReadinessStage
 } from '../services/DeviceReadinessService';
+import { ManualSlewDirection, ManualSlewRate } from '../services/OnStepLX200Client';
 import { MotionTokens } from '../utils/MotionTokens';
 
 interface DeviceStatusLine {
@@ -55,12 +56,19 @@ export struct DeviceWorkspace {
   @Prop mountRaHours: number = 0;
   @Prop mountDecDegrees: number = 0;
   @Prop mountSlewing: boolean = false;
+  @Prop operationBusy: boolean = false;
+  @Prop taskActive: boolean = false;
+  @Prop manualSlewDirection: ManualSlewDirection = ManualSlewDirection.NONE;
+  @Prop manualSlewDeadlineAtMs: number = 0;
   @Prop mountUpdatedAtMs: number = 0;
   @Prop gatewayUpdatedAtMs: number = 0;
   @Prop deviceMessage: string = '';
   @Prop emergencyMessage: string = '';
   @State private pressedAction: string = '';
   @State private harmonyDiagnosticsOpen: boolean = false;
+  @State private manualSlewRate: ManualSlewRate = ManualSlewRate.FINE;
+  /** 地址编辑、扫码配对和 Kit 诊断属于低频排障，不应挤占首次设备就绪流程。 */
+  @State private advancedConnectionOpen: boolean = false;
 
   onToggleMount: () => void = (): void => {};
   onToggleGateway: () => void = (): void => {};
@@ -83,6 +91,9 @@ export struct DeviceWorkspace {
   onSyncObserver: () => void = (): void => {};
   onToggleTracking: () => void = (): void => {};
   onParkMount: () => void = (): void => {};
+  onManualSlewStart: (direction: ManualSlewDirection, rate: ManualSlewRate) => void =
+    (_direction: ManualSlewDirection, _rate: ManualSlewRate): void => {};
+  onManualSlewStop: () => void = (): void => {};
 
   build() {
     Column() {
@@ -90,9 +101,9 @@ export struct DeviceWorkspace {
         Column({ space: 16 }) {
           this.RunModePanel()
           this.ConnectionSection()
-          this.OperationFeedback()
           this.ReadinessPanel()
           this.DevicePanels()
+          this.OperationFeedback()
         }
         .width('100%')
         .padding({ left: this.pageMargin, right: this.pageMargin, top: 16, bottom: 28 })
@@ -202,27 +213,66 @@ export struct DeviceWorkspace {
   @Builder
   private ConnectionSection() {
     Column({ space: 12 }) {
-      this.ConnectionSettingsPanel()
       if (this.compact) {
         Column({ space: 12 }) {
-          this.ConnectionPanel($r('app.string.device_mount_title'), this.mountSubtitle(),
-            this.mountConnection, this.mountUpdatedAtMs, this.mountActionText(), this.onToggleMount)
-          this.ConnectionPanel($r('app.string.device_gateway_title'), this.gatewaySubtitle(),
-            this.gatewayServiceConnection, this.gatewayUpdatedAtMs, this.gatewayActionText(), this.onToggleGateway)
+          this.MountConnectionPanel()
+          this.GatewayConnectionPanel()
         }.width('100%')
       } else {
         Row({ space: 12 }) {
           Column() {
-            this.ConnectionPanel($r('app.string.device_mount_title'), this.mountSubtitle(),
-              this.mountConnection, this.mountUpdatedAtMs, this.mountActionText(), this.onToggleMount)
+            this.MountConnectionPanel()
           }.layoutWeight(1)
           Column() {
-            this.ConnectionPanel($r('app.string.device_gateway_title'), this.gatewaySubtitle(),
-              this.gatewayServiceConnection, this.gatewayUpdatedAtMs, this.gatewayActionText(), this.onToggleGateway)
+            this.GatewayConnectionPanel()
           }.layoutWeight(1)
         }.width('100%')
       }
+      this.AdvancedConnectionSection()
     }.width('100%')
+  }
+
+  @Builder
+  private MountConnectionPanel() {
+    // Builder 的值参数在部分真机版本会保留首次求值；状态进入 key 后会原子重建连接卡。
+    ForEach([this.mountConnection.toString()], (_stateKey: string) => {
+      this.ConnectionPanel($r('app.string.device_mount_title'), this.mountSubtitle(),
+        this.mountConnection, this.mountUpdatedAtMs, this.mountActionText(), this.onToggleMount)
+    }, (stateKey: string) => stateKey)
+  }
+
+  @Builder
+  private GatewayConnectionPanel() {
+    ForEach([this.gatewayServiceConnection.toString()], (_stateKey: string) => {
+      this.ConnectionPanel($r('app.string.device_gateway_title'), this.gatewaySubtitle(),
+        this.gatewayServiceConnection, this.gatewayUpdatedAtMs, this.gatewayActionText(), this.onToggleGateway)
+    }, (stateKey: string) => stateKey)
+  }
+
+  @Builder
+  private AdvancedConnectionSection() {
+    Column({ space: 8 }) {
+      Row() {
+        Column({ space: 2 }) {
+          Text($r('app.string.device_advanced'))
+            .fontSize(13).fontWeight(FontWeight.Bold).fontColor($r('app.color.app_text_primary'))
+          Text($r('app.string.device_advanced_detail'))
+            .fontSize(10).fontColor($r('app.color.app_text_tertiary')).maxLines(1)
+        }
+        .layoutWeight(1).alignItems(HorizontalAlign.Start)
+        SymbolGlyph(this.advancedConnectionOpen ? $r('sys.symbol.chevron_up') :
+          $r('sys.symbol.chevron_down'))
+          .fontSize(16).fontColor([$r('app.color.app_text_secondary')])
+      }
+      .width('100%').height($r('app.float.touch_target'))
+      .onClick(() => { this.advancedConnectionOpen = !this.advancedConnectionOpen; })
+      if (this.advancedConnectionOpen) {
+        this.ConnectionSettingsPanel()
+      }
+    }
+    .width('100%').padding({ left: 14, right: 14, top: 2, bottom: 2 })
+    .backgroundColor($r('app.color.app_surface_primary')).borderRadius($r('app.float.corner_card'))
+    .transition(MotionTokens.capsule())
   }
 
   @Builder
@@ -764,9 +814,9 @@ export struct DeviceWorkspace {
       }
       .width('100%')
       .alignItems(VerticalAlign.Top)
-      // 左列检查项明显高于右列离线遥测卡。显式保留双栏高度，避免 layoutWeight
-      // 只按右列约 360vp 计算滚动范围，导致物理急停等末尾检查项无法滚入安全区。
-      .constraintSize({ minHeight: 520 })
+      // 左列包含操作、点动和六项检查，明显高于右列遥测卡。显式保留完整双栏高度，
+      // 避免 layoutWeight 只按右列计算滚动范围，导致物理急停与操作反馈无法滚入安全区。
+      .constraintSize({ minHeight: 1050 })
     }
   }
 
@@ -805,6 +855,8 @@ export struct DeviceWorkspace {
         }.width('100%')
       }
 
+      this.ManualSlewPanel()
+
       Text($r('app.string.device_system_checks'))
         .fontSize(13)
         .fontWeight(FontWeight.Medium)
@@ -833,7 +885,8 @@ export struct DeviceWorkspace {
           .width('100%')
           .constraintSize({ minHeight: 44 })
           .border({ width: { bottom: 1 }, color: $r('app.color.app_divider') })
-        }, (line: DeviceStatusLine) => line.key)
+        // ForEach 会复用相同 key 的子树；把关键设备状态并入 key，避免连接后仍显示旧的“未连接”。
+        }, (line: DeviceStatusLine) => this.deviceLineRenderKey(line))
       }.width('100%')
     }
     .width('100%')
@@ -841,6 +894,186 @@ export struct DeviceWorkspace {
     .backgroundColor($r('app.color.app_background_secondary'))
     .borderRadius($r('app.float.corner_card'))
     .border({ width: 1, color: $r('app.color.app_divider') })
+  }
+
+  @Builder
+  private ManualSlewPanel() {
+    Column({ space: 12 }) {
+      Row({ space: 10 }) {
+        Column({ space: 3 }) {
+          Text($r('app.string.device_manual_slew_title'))
+            .fontSize(16)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.app_text_primary'))
+          Text($r('app.string.device_manual_slew_instruction'))
+            .fontSize(11)
+            .fontColor($r('app.color.app_text_secondary'))
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Text(this.manualSlewDirection === ManualSlewDirection.NONE ?
+          $r('app.string.device_manual_slew_ready') : this.manualSlewActiveText())
+          .fontSize(11)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.manualSlewDirection === ManualSlewDirection.NONE ?
+            $r('app.color.app_text_secondary') : $r('app.color.app_warning'))
+          .maxLines(1)
+      }.width('100%')
+
+      if (this.compact) {
+        Column({ space: 14 }) {
+          this.ManualSlewDirectionPad()
+          this.ManualSlewOptions()
+        }.width('100%').alignItems(HorizontalAlign.Center)
+      } else {
+        Row({ space: 18 }) {
+          this.ManualSlewDirectionPad()
+          Column() {
+            this.ManualSlewOptions()
+          }.layoutWeight(1)
+        }.width('100%').alignItems(VerticalAlign.Center)
+      }
+
+      Text(this.manualSlewLockedReason())
+        .fontSize(11)
+        .lineHeight(17)
+        .fontColor(this.canStartManualSlew() ||
+          this.manualSlewDirection !== ManualSlewDirection.NONE ?
+          $r('app.color.app_warning') : $r('app.color.app_text_tertiary'))
+        .width('100%')
+    }
+    .width('100%')
+    .padding(14)
+    .backgroundColor($r('app.color.app_surface_secondary'))
+    .border({ width: 1, color: this.manualSlewDirection === ManualSlewDirection.NONE ?
+      $r('app.color.app_divider') : $r('app.color.app_warning') })
+    .borderRadius($r('app.float.corner_small'))
+  }
+
+  @Builder
+  private ManualSlewDirectionPad() {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Blank().width(58).height(58)
+        this.ManualSlewDirectionButton(ManualSlewDirection.NORTH, $r('sys.symbol.chevron_up'),
+          $r('app.string.device_manual_slew_north'))
+        Blank().width(58).height(58)
+      }
+      Row({ space: 6 }) {
+        this.ManualSlewDirectionButton(ManualSlewDirection.WEST, $r('sys.symbol.chevron_left'),
+          $r('app.string.device_manual_slew_west'))
+        Button($r('app.string.device_manual_slew_stop'))
+          .width(58)
+          .height(58)
+          .padding(4)
+          .fontSize(10)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.app_on_brand'))
+          .backgroundColor($r('app.color.app_error'))
+          .borderRadius(29)
+          .opacity(this.manualSlewDirection === ManualSlewDirection.NONE ? 0.58 : 1)
+          .onClick(() => { this.onManualSlewStop(); })
+        this.ManualSlewDirectionButton(ManualSlewDirection.EAST, $r('sys.symbol.chevron_right'),
+          $r('app.string.device_manual_slew_east'))
+      }
+      Row({ space: 6 }) {
+        Blank().width(58).height(58)
+        this.ManualSlewDirectionButton(ManualSlewDirection.SOUTH, $r('sys.symbol.chevron_down'),
+          $r('app.string.device_manual_slew_south'))
+        Blank().width(58).height(58)
+      }
+    }.width(186)
+  }
+
+  @Builder
+  private ManualSlewDirectionButton(direction: ManualSlewDirection, icon: Resource,
+    label: ResourceStr) {
+    Column({ space: 2 }) {
+      SymbolGlyph(icon)
+        .fontSize(19)
+        .fontColor([this.manualSlewDirection === direction ?
+          $r('app.color.app_on_brand') : $r('app.color.app_text_primary')])
+      Text(label)
+        .fontSize(10)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.manualSlewDirection === direction ?
+          $r('app.color.app_on_brand') : $r('app.color.app_text_secondary'))
+    }
+    .width(58)
+    .height(58)
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.manualSlewDirection === direction ?
+      $r('app.color.app_brand') : $r('app.color.app_background_primary'))
+    .border({ width: 1, color: this.canStartManualSlew() ||
+      this.manualSlewDirection === direction ? $r('app.color.app_brand') : $r('app.color.app_divider') })
+    .borderRadius(29)
+    .opacity(this.canStartManualSlew() || this.manualSlewDirection === direction ? 1 : 0.46)
+    .scale({
+      x: this.pressedAction === this.manualSlewActionId(direction) ? 0.92 : 1,
+      y: this.pressedAction === this.manualSlewActionId(direction) ? 0.92 : 1
+    })
+    .animation(MotionTokens.quick())
+    .onTouch((event: TouchEvent) => {
+      const actionId: string = this.manualSlewActionId(direction);
+      if (event.type === TouchType.Down) {
+        if (!this.canStartManualSlew()) return;
+        this.pressedAction = actionId;
+        this.onManualSlewStart(direction, this.manualSlewRate);
+        return;
+      }
+      // 启动后 operationBusy/mountSlewing 会让控件立即进入锁定态；Up/Cancel 仍必须送出停止。
+      if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        if (this.pressedAction === actionId || this.manualSlewDirection === direction) {
+          this.pressedAction = '';
+          this.onManualSlewStop();
+        }
+      }
+    })
+  }
+
+  @Builder
+  private ManualSlewOptions() {
+    Column({ space: 12 }) {
+      Text($r('app.string.device_manual_slew_rate'))
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.app_text_secondary'))
+        .width('100%')
+      Row() {
+        Button($r('app.string.device_manual_slew_rate_fine'))
+          .layoutWeight(1).height(40).fontSize(12)
+          .fontColor(this.manualSlewRate === ManualSlewRate.FINE ?
+            $r('app.color.app_on_brand') : $r('app.color.app_text_secondary'))
+          .backgroundColor(this.manualSlewRate === ManualSlewRate.FINE ?
+            $r('app.color.app_brand') : 'transparent')
+          .borderRadius(20)
+          .enabled(this.manualSlewDirection === ManualSlewDirection.NONE)
+          .onClick(() => { this.manualSlewRate = ManualSlewRate.FINE; })
+        Button($r('app.string.device_manual_slew_rate_demo'))
+          .layoutWeight(1).height(40).fontSize(12)
+          .fontColor(this.manualSlewRate === ManualSlewRate.DEMO ?
+            $r('app.color.app_on_brand') : $r('app.color.app_text_secondary'))
+          .backgroundColor(this.manualSlewRate === ManualSlewRate.DEMO ?
+            $r('app.color.app_warning') : 'transparent')
+          .borderRadius(20)
+          .enabled(this.manualSlewDirection === ManualSlewDirection.NONE)
+          .onClick(() => { this.manualSlewRate = ManualSlewRate.DEMO; })
+      }
+      .width('100%')
+      .padding(3)
+      .backgroundColor($r('app.color.app_background_primary'))
+      .borderRadius(23)
+      Text(this.manualSlewRate === ManualSlewRate.FINE ?
+        $r('app.string.device_manual_slew_rate_fine_detail') :
+        $r('app.string.device_manual_slew_rate_demo_detail'))
+        .fontSize(11)
+        .lineHeight(17)
+        .fontColor($r('app.color.app_text_secondary'))
+        .width('100%')
+      Text($r('app.string.device_manual_slew_safety_limit'))
+        .fontSize(11)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.app_warning'))
+        .width('100%')
+    }.width('100%')
   }
 
   @Builder
@@ -1032,6 +1265,50 @@ export struct DeviceWorkspace {
     return this.mountConnection === ConnectionState.CONNECTED && this.mountHomed;
   }
 
+  private canStartManualSlew(): boolean {
+    return !this.simulationActive() && !this.taskActive && !this.operationBusy &&
+      this.manualSlewDirection === ManualSlewDirection.NONE &&
+      this.mountConnection === ConnectionState.CONNECTED && this.coordinateModeCompatible &&
+      this.locationSynced && !this.tracking && !this.mountSlewing;
+  }
+
+  private manualSlewLockedReason(): ResourceStr {
+    if (this.manualSlewDirection !== ManualSlewDirection.NONE) {
+      return $r('app.string.device_manual_slew_safety_limit');
+    }
+    if (this.simulationActive()) return $r('app.string.device_manual_slew_locked_simulation');
+    if (this.taskActive) return $r('app.string.device_manual_slew_locked_task');
+    if (this.mountConnection !== ConnectionState.CONNECTED) {
+      return $r('app.string.device_manual_slew_locked_connection');
+    }
+    if (!this.coordinateModeCompatible) return $r('app.string.device_manual_slew_locked_coordinate');
+    if (!this.locationSynced) return $r('app.string.device_manual_slew_locked_time');
+    if (this.tracking) return $r('app.string.device_manual_slew_locked_tracking');
+    if (this.mountSlewing) return $r('app.string.device_manual_slew_locked_motion');
+    if (this.operationBusy) return $r('app.string.device_manual_slew_locked_operation');
+    return $r('app.string.device_manual_slew_available');
+  }
+
+  private manualSlewActiveText(): ResourceStr {
+    if (this.manualSlewDirection === ManualSlewDirection.NORTH) {
+      return $r('app.string.device_manual_slew_active_north');
+    }
+    if (this.manualSlewDirection === ManualSlewDirection.SOUTH) {
+      return $r('app.string.device_manual_slew_active_south');
+    }
+    if (this.manualSlewDirection === ManualSlewDirection.EAST) {
+      return $r('app.string.device_manual_slew_active_east');
+    }
+    if (this.manualSlewDirection === ManualSlewDirection.WEST) {
+      return $r('app.string.device_manual_slew_active_west');
+    }
+    return $r('app.string.device_manual_slew_ready');
+  }
+
+  private manualSlewActionId(direction: ManualSlewDirection): string {
+    return `manual-slew-${direction}`;
+  }
+
   private feedbackText(): ResourceStr {
     if (this.emergencyMessage.length > 0) return this.emergencyMessage;
     if (this.deviceMessage.length > 0) return this.deviceMessage;
@@ -1091,6 +1368,11 @@ export struct DeviceWorkspace {
         color: $r('app.color.app_error')
       }
     ];
+  }
+
+  private deviceLineRenderKey(line: DeviceStatusLine): string {
+    return `${line.key}-${this.mountConnection}-${this.gatewayServiceConnection}-${this.cameraConnection}-` +
+      `${this.coordinateModeCompatible}-${this.mountHomed}-${this.locationSynced}-${this.observerAvailable}`;
   }
 
   private networkLine(): DeviceStatusLine {

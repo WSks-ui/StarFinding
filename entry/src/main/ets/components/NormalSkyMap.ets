@@ -26,6 +26,11 @@ const STAR_DISC_COLORS: string[] = [
 ];
 const STAR_DISC_BUCKET_COUNT: number = 16;
 const LABEL_BUCKET_COUNT: number = 6;
+/**
+ * GPU 天球接管拖动时，Canvas 叠加层需要在一个很短的显示节奏内交接。
+ * 这里不把旧标签跟随为错误的二维变换，而是淡出后再清空；停手最终球面重投影完成后淡入。
+ */
+const GPU_OVERLAY_HANDOFF_MS: number = 100;
 
 /** 普通星图单 Canvas 渲染器；绘制对象与命中对象来自同一 NormalSkyScene。 */
 @Component
@@ -50,6 +55,12 @@ export struct NormalSkyMap {
   private touchTracking: boolean = false;
   private touchStartX: number = 0.0;
   private touchStartY: number = 0.0;
+  /** Canvas 标签层仅用于低频精确内容；透明度变化避免 GPU 接管时出现硬闪。 */
+  @State private canvasOverlayOpacity: number = 1.0;
+  private canvasOverlaySuppressed: boolean = false;
+  private gpuInteractionOverlayActive: boolean = false;
+  private overlayFadeTimerId: number = -1;
+  private overlayRevealTimerId: number = -1;
   /**
    * Canvas 高频绘制复用桶数组，避免拖动期间为每帧创建 22 组临时数组。
    * 前 8 桶为地平线上恒星，后 8 桶为地平线下恒星。
@@ -61,6 +72,7 @@ export struct NormalSkyMap {
   private labelBuckets: ProjectedSkyObject[][] = [[], [], [], [], [], []];
 
   aboutToDisappear(): void {
+    this.clearOverlayHandoffTimers();
     this.staticCanvasReady = false;
     this.dynamicCanvasReady = false;
   }
@@ -89,6 +101,8 @@ export struct NormalSkyMap {
       .width(Math.max(1.0, this.widthPixels))
       .height(Math.max(1.0, this.heightPixels))
       .clip(true)
+      .opacity(this.canvasOverlayOpacity)
+      .animation({ duration: GPU_OVERLAY_HANDOFF_MS, curve: Curve.EaseOut })
       .onAreaChange((_oldArea: Area, _newArea: Area) => {
         this.lastStaticRevision = -1;
         this.drawScene();
@@ -113,8 +127,72 @@ export struct NormalSkyMap {
    * 停手后的最终球面重建会一次性恢复标签、深空图符、动态天体和命中数据。
    */
   private onGpuOverlayStateChanged(): void {
+    const gpuInteractionActive: boolean = this.gpuStaticCatalogVisible && this.interactionActive;
+    if (gpuInteractionActive) {
+      this.beginGpuOverlayHandoff();
+      return;
+    }
+    if (this.gpuInteractionOverlayActive) {
+      this.finishGpuOverlayHandoff();
+      return;
+    }
     this.lastStaticRevision = -1;
     this.drawScene();
+  }
+
+  /**
+   * 拖动中 Native XComponent 已按当前四元数连续绘制星点、星座线和银河。
+   * Canvas 上的标签、黄道和动态对象仍是旧投影，直接 clearRect 会产生明显闪烁，
+   * 因此先淡出，再在不可见状态下释放旧图层，绝不把它们错误地跟随成二维平移。
+   */
+  private beginGpuOverlayHandoff(): void {
+    if (this.gpuInteractionOverlayActive) {
+      return;
+    }
+    this.gpuInteractionOverlayActive = true;
+    this.clearOverlayHandoffTimers();
+    this.canvasOverlaySuppressed = false;
+    this.canvasOverlayOpacity = 0.0;
+    this.overlayFadeTimerId = setTimeout((): void => {
+      this.overlayFadeTimerId = -1;
+      if (!this.gpuStaticCatalogVisible || !this.interactionActive) {
+        return;
+      }
+      this.canvasOverlaySuppressed = true;
+      this.lastStaticRevision = -1;
+      this.drawScene();
+    }, GPU_OVERLAY_HANDOFF_MS);
+  }
+
+  /**
+   * 停手后控制器会立即提交最终精确场景。先在 0 透明度下完成 Canvas 重绘，
+   * 下一显示节奏再淡入，避免把拖动前的标签位置直接闪回屏幕。
+   */
+  private finishGpuOverlayHandoff(): void {
+    this.gpuInteractionOverlayActive = false;
+    this.clearOverlayHandoffTimers();
+    this.canvasOverlaySuppressed = false;
+    this.lastStaticRevision = -1;
+    this.drawScene();
+    this.overlayRevealTimerId = setTimeout((): void => {
+      this.overlayRevealTimerId = -1;
+      // GPU 运行中失败时也必须恢复 Canvas fallback，不能让旧的淡出状态把导航星图留成透明。
+      if (this.interactionActive) {
+        return;
+      }
+      this.canvasOverlayOpacity = 1.0;
+    }, 16);
+  }
+
+  private clearOverlayHandoffTimers(): void {
+    if (this.overlayFadeTimerId >= 0) {
+      clearTimeout(this.overlayFadeTimerId);
+      this.overlayFadeTimerId = -1;
+    }
+    if (this.overlayRevealTimerId >= 0) {
+      clearTimeout(this.overlayRevealTimerId);
+      this.overlayRevealTimerId = -1;
+    }
   }
 
   private drawScene(): void {
@@ -135,7 +213,7 @@ export struct NormalSkyMap {
 
   private drawStaticScene(width: number, height: number): void {
     this.context.clearRect(0.0, 0.0, width, height);
-    if (this.gpuStaticCatalogVisible && this.interactionActive) {
+    if (this.canvasOverlaySuppressed) {
       return;
     }
     this.drawSkyBackground(width, height);
@@ -201,7 +279,7 @@ export struct NormalSkyMap {
     const staticContext: CanvasRenderingContext2D = this.context;
     this.context = this.dynamicContext;
     this.context.clearRect(0.0, 0.0, width, height);
-    if (this.gpuStaticCatalogVisible && this.interactionActive) {
+    if (this.canvasOverlaySuppressed) {
       this.context = staticContext;
       return;
     }

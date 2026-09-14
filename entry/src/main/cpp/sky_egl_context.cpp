@@ -79,7 +79,13 @@ bool SkyEglContext::Initialize(void* nativeWindow, std::string& error)
         Destroy();
         return false;
     }
-    return MakeCurrent(error);
+    if (!MakeCurrent(error)) {
+        return false;
+    }
+    // 部分驱动不会在窗口表面上可靠采用默认交换间隔。显式请求 VSync，
+    // 再配合渲染线程的快照合帧，避免滑动时出现无意义的高频 SwapBuffers。
+    eglSwapInterval(display_, 1);
+    return true;
 }
 
 bool SkyEglContext::MakeCurrent(std::string& error)

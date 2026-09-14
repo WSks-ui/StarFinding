@@ -7,3 +7,4 @@ export * from './DevicePairingModels';
 export * from './DigitalTwinModels';
 export * from './ObservationShareModels';
 export * from './LiveObservationModels';
+export * from './AppWorkspaceModels';

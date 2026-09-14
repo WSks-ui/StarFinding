@@ -498,7 +498,8 @@ export class PlanningCoordinator {
         designation: target.designation,
         included: true,
         recommendation: OutingRecommendation.UNAVAILABLE,
-        unavailableReason: '设置地点后计算'
+        unavailableReason: '设置地点后计算',
+        recommendedCaptureUnavailableReason: '设置地点后计算'
       };
       if (this.observer === undefined || startAtMs === undefined || constraints === undefined) {
         summaries.push(summary);
@@ -508,6 +509,7 @@ export class PlanningCoordinator {
         target, this.observer, startAtMs, this.weatherForecast, constraints);
       summary.recommendation = result.recommendation;
       summary.unavailableReason = '本夜无可用窗口';
+      summary.recommendedCaptureUnavailableReason = result.recommendedCaptureUnavailableReason;
       if (result.bestWindow !== undefined) {
         summary.bestWindowStartAtMs = result.bestWindow.startAtMs;
         summary.bestWindowEndAtMs = result.bestWindow.endAtMs;
@@ -516,6 +518,13 @@ export class PlanningCoordinator {
         summary.unavailableReason = '';
       } else if (result.riseTransitSet.status === VisibilityStatus.COORDINATE_UNAVAILABLE) {
         summary.unavailableReason = '目录坐标待补充';
+      }
+      if (result.recommendedCaptureWindow !== undefined) {
+        summary.recommendedCaptureStartAtMs = result.recommendedCaptureWindow.startAtMs;
+        summary.recommendedCaptureEndAtMs = result.recommendedCaptureWindow.endAtMs;
+        summary.recommendedCapturePeakAtMs = result.recommendedCaptureWindow.peakAtMs;
+        summary.recommendedCaptureDurationMinutes = result.recommendedCaptureWindow.durationMinutes;
+        summary.recommendedCaptureAstronomyOnly = result.recommendedCaptureWindow.astronomyOnly;
       }
       summaries.push(summary);
     }

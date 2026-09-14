@@ -10,7 +10,7 @@
     },
     {
       "name": "corner_card",
-      "value": "16vp"
+      "value": "8vp"
     },
     {
       "name": "corner_control",
@@ -41,8 +41,16 @@
       "value": "24vp"
     },
     {
+      "name": "space_xxl",
+      "value": "32vp"
+    },
+    {
       "name": "screen_margin_phone",
       "value": "16vp"
+    },
+    {
+      "name": "screen_margin_medium",
+      "value": "24vp"
     },
     {
       "name": "screen_margin_tablet",
@@ -66,7 +74,11 @@
     },
     {
       "name": "font_page_title",
-      "value": "24fp"
+      "value": "28fp"
+    },
+    {
+      "name": "font_section_title",
+      "value": "18fp"
     }
   ]
 }

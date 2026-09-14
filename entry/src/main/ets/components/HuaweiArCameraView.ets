@@ -138,7 +138,6 @@ export struct HuaweiArCameraView {
         type: arEngine.ARType.WORLD,
         planeFindingMode: arEngine.ARPlaneFindingMode.DISABLED,
         powerMode: arEngine.ARPowerMode.POWER_SAVING,
-        focusMode: arEngine.ARFocusMode.AUTO,
         semanticMode: arEngine.ARSemanticMode.NONE,
         poseMode: arEngine.ARPoseMode.GRAVITY_AND_HEADING,
         depthMode: arEngine.ARDepthMode.DISABLED,

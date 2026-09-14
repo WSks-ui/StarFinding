@@ -28,8 +28,27 @@ interface PlanningRenderFrame {
   pageState: PlanningPageState;
 }
 
+/** 独立规划页的整晚时间线只展示已经计算出的窗口，不在 UI 层伪造排程或修改规划结果。 */
+interface PlanningTimelineItem {
+  id: string;
+  targetName: string;
+  designation: string;
+  startAtMs: number;
+  endAtMs: number;
+  available: boolean;
+  scoreText: string;
+  recommendation: OutingRecommendation;
+  unavailableReason: string;
+  active: boolean;
+}
+
 @Component
 export struct PlanningDrawer {
+  /** 全页模式复用同一份原子规划结果，不再把业务状态复制到另一个页面组件。 */
+  @Prop fullPage: boolean = false;
+  /** 展开布局把决策内容与目标清单拆开；中小窗口仍维持单列，避免侧栏挤压高度趋势。 */
+  @Prop expandedLayout: boolean = false;
+  @Prop pageMargin: number = 24;
   @Prop drawerWidth: number = 420;
   @Prop drawerHeight: number = 620;
   @Prop drawerX: number = 0;
@@ -75,7 +94,7 @@ export struct PlanningDrawer {
 
   build() {
     Column({ space: 0 }) {
-      if (this.bottomSheet) {
+      if (this.bottomSheet && !this.fullPage) {
         Rect().width(44).height(4).fill($r('app.color.sky_text_tertiary'))
           .borderRadius(2).margin({ top: 10, bottom: 8 })
       }
@@ -84,51 +103,246 @@ export struct PlanningDrawer {
       if (this.locationEditorOpen) {
         this.LocationEditor()
       }
+      if (this.fullPage && this.expandedLayout) {
+        this.ExpandedPlanningBody()
+      } else {
+        this.SingleColumnPlanningBody()
+      }
+    }
+    .width(this.fullPage ? '100%' : this.drawerWidth)
+    .height(this.fullPage ? '100%' : this.drawerHeight)
+    .backgroundColor(this.fullPage ? $r('app.color.app_background_primary') :
+      $r('app.color.sky_surface_strong'))
+    .backgroundBlurStyle(this.fullPage ? BlurStyle.NONE : BlurStyle.Thick)
+    .border({ width: this.fullPage ? 0 : 1, color: $r('app.color.sky_border') })
+    .borderRadius(this.fullPage ? 0 : $r('app.float.corner_modal'))
+    .position({ x: this.fullPage ? 0 : this.drawerX, y: this.fullPage ? 0 : this.drawerY })
+    .transition(this.fullPage ? TransitionEffect.OPACITY.animation(MotionTokens.standard()) :
+      MotionTokens.drawer(this.bottomSheet))
+  }
+
+  /** 展开窗口给目标清单独立滚动区，首屏只保留用于“是否值得出行”的决策信息。 */
+  @Builder
+  private ExpandedPlanningBody() {
+    Row({ space: 16 }) {
       Scroll() {
         Column({ space: 10 }) {
-          // ArkUI 局部更新不会可靠追踪嵌套 @Prop 对象中每个计算字符串的依赖。
-          // 使用快照生成序号作为 ForEach 键，在日期、地点或天气重算后原子替换整个结果区，
-          // 防止标题已经切到明晚，而分数、月光或天气仍保留今晚节点的混合画面。
-          ForEach(this.renderFrames(), (frame: PlanningRenderFrame) => {
-            if (frame.pageState === PlanningPageState.NEEDS_LOCATION) {
-              this.LocationEmptyState()
-            } else if (frame.pageState === PlanningPageState.WEATHER_LOADING) {
-              this.ResultContent(PlanningPageState.WEATHER_LOADING)
-            } else if (frame.pageState === PlanningPageState.READY) {
-              this.ResultContent(PlanningPageState.READY)
-            } else if (frame.pageState === PlanningPageState.WEATHER_UNAVAILABLE) {
-              this.ResultContent(PlanningPageState.WEATHER_UNAVAILABLE)
-            } else {
-              this.ResultContent(PlanningPageState.ASTRONOMY_ONLY)
-            }
-            this.TargetList()
-          }, (frame: PlanningRenderFrame) => frame.id)
+          this.NightOverview()
+          this.ResultArea()
         }
         .width('100%')
-        .padding({ left: 12, right: 12, bottom: 14 })
+        .padding({ left: this.pageMargin, right: 8, bottom: 124 })
       }
       .layoutWeight(1)
-      .width('100%')
+      .height('100%')
+      Scroll() {
+        Column({ space: 12 }) {
+          this.NightTimeline()
+          this.TargetList()
+        }
+        .width('100%')
+        .padding({ left: 8, right: this.pageMargin, bottom: 124 })
+      }
+      .width(320)
+      .height('100%')
     }
-    .width(this.drawerWidth)
-    .height(this.drawerHeight)
-    .backgroundColor($r('app.color.sky_surface_strong'))
-    .backgroundBlurStyle(BlurStyle.Thick)
+    .layoutWeight(1)
+    .width('100%')
+  }
+
+  @Builder
+  private SingleColumnPlanningBody() {
+    Scroll() {
+      Column({ space: 10 }) {
+        if (this.fullPage) {
+          this.NightOverview()
+          this.NightTimeline()
+        }
+        this.ResultArea()
+        this.TargetList()
+      }
+      .width('100%')
+      .padding({ left: this.fullPage ? this.pageMargin : 12,
+        right: this.fullPage ? this.pageMargin : 12, bottom: this.fullPage ? 124 : 14 })
+    }
+    .layoutWeight(1)
+    .width('100%')
+  }
+
+  @Builder
+  private ResultArea() {
+    // ArkUI 局部更新不会可靠追踪嵌套 @Prop 对象中每个计算字符串的依赖。
+    // 使用快照生成序号作为 ForEach 键，在日期、地点或天气重算后原子替换整个结果区，
+    // 防止标题已经切到明晚，而分数、月光或天气仍保留今晚节点的混合画面。
+    ForEach(this.renderFrames(), (frame: PlanningRenderFrame) => {
+      if (frame.pageState === PlanningPageState.NEEDS_LOCATION) {
+        this.LocationEmptyState()
+      } else if (frame.pageState === PlanningPageState.WEATHER_LOADING) {
+        this.ResultContent(PlanningPageState.WEATHER_LOADING)
+      } else if (frame.pageState === PlanningPageState.READY) {
+        this.ResultContent(PlanningPageState.READY)
+      } else if (frame.pageState === PlanningPageState.WEATHER_UNAVAILABLE) {
+        this.ResultContent(PlanningPageState.WEATHER_UNAVAILABLE)
+      } else {
+        this.ResultContent(PlanningPageState.ASTRONOMY_ONLY)
+      }
+    }, (frame: PlanningRenderFrame) => frame.id)
+  }
+
+  /**
+   * 独立页先给出整晚的全局判断，再展示当前目标的细节；星图抽屉不调用该区，
+   * 以免用户在查看一个天体时被整张目标清单和时间线淹没。
+   */
+  @Builder
+  private NightOverview() {
+    Column({ space: 10 }) {
+      Row({ space: 8 }) {
+        Column({ space: 3 }) {
+          Text($r('app.string.planning_night_overview'))
+            .fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary'))
+          Text($r('app.string.planning_workspace_hint'))
+            .fontSize(10).lineHeight(14).fontColor($r('app.color.sky_text_tertiary')).maxLines(2)
+        }
+        .layoutWeight(1)
+        Text(this.activeDayOffset() === 0 ? $r('app.string.planning_tonight') :
+          $r('app.string.planning_tomorrow'))
+          .fontSize(11).fontWeight(FontWeight.Bold).fontColor($r('app.color.app_brand'))
+          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+          .backgroundColor($r('app.color.app_surface_primary')).borderRadius(14)
+      }
+      .width('100%')
+
+      Row({ space: 8 }) {
+        this.OverviewMetric(this.targetCount.toString(), $r('app.string.planning_overview_targets'))
+        this.OverviewMetric(this.availableTargetCount().toString(), $r('app.string.planning_overview_available'))
+        this.OverviewMetric(this.attentionTargetCount().toString(), $r('app.string.planning_overview_attention'))
+      }
+      .width('100%')
+
+      Text(this.targetSummaries.length === 0 ? $r('app.string.planning_workspace_empty_detail') :
+        $r('app.string.planning_timeline_hint'))
+        .fontSize(10).lineHeight(15).fontColor($r('app.color.sky_text_secondary')).width('100%').maxLines(2)
+    }
+    .width('100%').padding(14)
+    .backgroundColor($r('app.color.sky_surface_soft'))
     .border({ width: 1, color: $r('app.color.sky_border') })
-    .borderRadius($r('app.float.corner_modal'))
-    .position({ x: this.drawerX, y: this.drawerY })
-    .transition(MotionTokens.drawer(this.bottomSheet))
+    .borderRadius($r('app.float.corner_card'))
+  }
+
+  @Builder
+  private OverviewMetric(value: string, label: Resource) {
+    Column({ space: 3 }) {
+      Text(value).fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary'))
+      Text(label).fontSize(10).fontColor($r('app.color.sky_text_tertiary')).maxLines(1)
+    }
+    .layoutWeight(1).height(58).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+    .backgroundColor($r('app.color.sky_background')).borderRadius($r('app.float.corner_card'))
+  }
+
+  /** 整晚时间线是可解释的比较视图：按推荐拍摄时段开始时间排序，不会假装替用户自动决定拍摄顺序。 */
+  @Builder
+  private NightTimeline() {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Column({ space: 2 }) {
+          Text($r('app.string.planning_timeline'))
+            .fontSize(14).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary'))
+          Text($r('app.string.planning_timeline_hint'))
+            .fontSize(9).fontColor($r('app.color.sky_text_tertiary')).maxLines(1)
+        }
+        .layoutWeight(1)
+        Text(`${this.planningTimelineItems().length}/${this.targetCount}`)
+          .fontSize(10).fontColor($r('app.color.sky_text_tertiary'))
+      }
+      .width('100%')
+
+      Row() {
+        Text(this.formatDate(this.activePeriod().startAtMs))
+          .fontSize(9).fontColor($r('app.color.sky_text_tertiary'))
+        Blank()
+        Text(this.formatDate(this.activePeriod().endAtMs))
+          .fontSize(9).fontColor($r('app.color.sky_text_tertiary'))
+      }
+      .width('100%')
+
+      if (this.planningTimelineItems().length === 0) {
+        Text($r('app.string.planning_timeline_empty'))
+          .width('100%').padding(14).fontSize(11).lineHeight(16).textAlign(TextAlign.Center)
+          .fontColor($r('app.color.sky_text_tertiary'))
+          .backgroundColor($r('app.color.sky_background')).borderRadius($r('app.float.corner_card'))
+      } else {
+        ForEach(this.planningTimelineItems(), (item: PlanningTimelineItem) => {
+          this.TimelineEntry(item)
+        }, (item: PlanningTimelineItem) => item.id)
+      }
+    }
+    .width('100%').padding(12)
+    .backgroundColor($r('app.color.sky_surface_soft')).borderRadius($r('app.float.corner_card'))
+  }
+
+  @Builder
+  private TimelineEntry(item: PlanningTimelineItem) {
+    Column({ space: 6 }) {
+      Row({ space: 9 }) {
+        Circle().width(8).height(8).fill(this.recommendationColor(item.recommendation))
+        Column({ space: 3 }) {
+          Row({ space: 6 }) {
+            Text(`${item.targetName} · ${item.designation}`)
+              .fontSize(11).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary')).maxLines(1)
+            if (item.active) {
+              Text($r('app.string.planning_timeline_active'))
+                .fontSize(8).fontColor($r('app.color.app_brand'))
+                .padding({ left: 6, right: 6, top: 3, bottom: 3 })
+                .backgroundColor($r('app.color.app_surface_primary')).borderRadius(8)
+            }
+          }
+          .width('100%')
+          Text(this.timelineWindowText(item))
+            .fontSize(10).fontColor(item.available ? $r('app.color.sky_text_secondary') :
+              $r('app.color.app_warning')).width('100%').maxLines(1)
+        }
+        .layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Text(item.scoreText)
+          .fontSize(11).fontWeight(FontWeight.Bold).fontColor(this.recommendationColor(item.recommendation))
+      }
+      .width('100%')
+      if (item.available) {
+        Row() {
+          Blank().layoutWeight(this.timelineLeadingWeight(item))
+          Rect().layoutWeight(this.timelineWindowWeight(item)).height(4)
+            .fill(this.recommendationColor(item.recommendation)).borderRadius(2)
+          Blank().layoutWeight(this.timelineTrailingWeight(item))
+        }
+        .width('100%').height(4)
+      }
+    }
+    .width('100%').height(item.available ? 66 : 52).padding({ left: 10, right: 10, top: 8, bottom: 8 })
+    .backgroundColor(item.active ? $r('app.color.sky_background') : $r('app.color.app_surface_primary'))
+    .border({ width: item.active ? 1 : 0, color: $r('app.color.sky_border') })
+    .borderRadius($r('app.float.corner_card'))
+    .onClick(() => { this.onSelectTarget(item.id); })
   }
 
   @Builder
   private Header() {
     Row({ space: 10 }) {
       Column({ space: 3 }) {
-        Text(this.activeDayOffset() === 0 ? $r('app.string.planning_title_tonight') :
-          $r('app.string.planning_title_tomorrow'))
-          .fontSize(18).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary'))
+        if (this.fullPage) {
+          Text($r('app.string.planning_workspace_title'))
+            .fontSize(24).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary'))
+          Text($r('app.string.planning_workspace_subtitle'))
+            .fontSize(12).fontColor($r('app.color.sky_text_secondary')).maxLines(1)
+        } else {
+          Text(this.activeDayOffset() === 0 ? $r('app.string.planning_title_tonight') :
+            $r('app.string.planning_title_tomorrow'))
+            .fontSize(18).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary'))
+        }
         Row({ space: 6 }) {
-          Text(`${this.targetCount} 个目标 · ${this.formatDate(this.activePeriod().startAtMs)}`)
+          Text(this.activeDayOffset() === 0 ? $r('app.string.planning_tonight') :
+            $r('app.string.planning_tomorrow'))
+            .fontSize(11).fontColor($r('app.color.sky_text_secondary'))
+          Text(this.fullPage ? this.observationNightRangeText() :
+            `${this.targetCount} 个目标 · ${this.formatDate(this.activePeriod().startAtMs)}`)
             .fontSize(11).fontColor($r('app.color.sky_text_secondary'))
           Text($r('app.string.planning_device_time'))
             .fontSize(10).fontColor($r('app.color.sky_text_tertiary'))
@@ -139,7 +353,8 @@ export struct PlanningDrawer {
       if (this.busy) {
         LoadingProgress().width(18).height(18).color($r('app.color.app_brand'))
       }
-      Button($r('app.string.observation_share'))
+      Button(this.fullPage ? $r('app.string.planning_share_current_target') :
+        $r('app.string.observation_share'))
         .height(40)
         .padding({ left: 14, right: 14 })
         .fontSize(11)
@@ -148,17 +363,20 @@ export struct PlanningDrawer {
         .borderRadius(20)
         .enabled(this.canSharePlan())
         .onClick(this.onSharePlan)
-      Button() {
-        SymbolGlyph($r('sys.symbol.xmark'))
-          .fontSize(20).fontColor([$r('app.color.sky_text_secondary')])
+      if (!this.fullPage) {
+        Button() {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(20).fontColor([$r('app.color.sky_text_secondary')])
+        }
+        .width(48).height(48)
+        .backgroundColor($r('app.color.app_surface_primary')).borderRadius(24)
+        .accessibilityText('关闭规划')
+        .onClick(this.onClose)
       }
-      .width(48).height(48)
-      .backgroundColor($r('app.color.app_surface_primary')).borderRadius(24)
-      .accessibilityText('关闭规划')
-      .onClick(this.onClose)
     }
     .width('100%')
-    .padding({ left: 20, right: 14, top: 10, bottom: 8 })
+    .padding({ left: this.fullPage ? this.pageMargin : 20, right: this.fullPage ? this.pageMargin : 14,
+      top: this.fullPage ? 40 : 10, bottom: 8 })
   }
 
   @Builder
@@ -482,7 +700,7 @@ export struct PlanningDrawer {
             Column({ space: 2 }) {
               Text(`${summary.targetName} · ${summary.designation}`)
                 .fontSize(11).fontWeight(FontWeight.Bold).fontColor($r('app.color.sky_text_primary')).width('100%')
-              Text(this.targetWindowText(summary))
+              Text(this.fullPage ? this.targetRecommendedWindowText(summary) : this.targetWindowText(summary))
                 .fontSize(9).fontColor($r('app.color.sky_text_tertiary')).width('100%')
             }
             .layoutWeight(1)
@@ -686,11 +904,104 @@ export struct PlanningDrawer {
     return result === undefined || result.warnings.length === 0 ? '' : result.warnings[0];
   }
 
+  private availableTargetCount(): number {
+    let count: number = 0;
+    for (let index: number = 0; index < this.targetSummaries.length; index++) {
+      const summary: PlanningTargetSummary = this.targetSummaries[index];
+      if (summary.recommendedCaptureStartAtMs !== undefined &&
+        summary.recommendedCaptureEndAtMs !== undefined) count++;
+    }
+    return count;
+  }
+
+  private attentionTargetCount(): number {
+    let count: number = 0;
+    for (let index: number = 0; index < this.targetSummaries.length; index++) {
+      const recommendation: OutingRecommendation = this.targetSummaries[index].recommendation;
+      if (recommendation !== OutingRecommendation.GOOD) count++;
+    }
+    return count;
+  }
+
+  private planningTimelineItems(): PlanningTimelineItem[] {
+    const items: PlanningTimelineItem[] = [];
+    for (let index: number = 0; index < this.targetSummaries.length; index++) {
+      const summary: PlanningTargetSummary = this.targetSummaries[index];
+      const available: boolean = summary.recommendedCaptureStartAtMs !== undefined &&
+        summary.recommendedCaptureEndAtMs !== undefined;
+      const startAtMs: number = summary.recommendedCaptureStartAtMs === undefined ? 0 :
+        summary.recommendedCaptureStartAtMs;
+      const endAtMs: number = summary.recommendedCaptureEndAtMs === undefined ? 0 :
+        summary.recommendedCaptureEndAtMs;
+      items.push({
+        id: summary.targetId,
+        targetName: summary.targetName,
+        designation: summary.designation,
+        startAtMs: startAtMs,
+        endAtMs: endAtMs,
+        available: available,
+        scoreText: this.targetScoreText(summary),
+        recommendation: summary.recommendation,
+        unavailableReason: summary.recommendedCaptureUnavailableReason,
+        active: summary.targetId === this.activeTargetId
+      });
+    }
+    items.sort((left: PlanningTimelineItem, right: PlanningTimelineItem): number => {
+      if (left.available !== right.available) return left.available ? -1 : 1;
+      if (!left.available) return 0;
+      return left.startAtMs - right.startAtMs;
+    });
+    return items;
+  }
+
+  private timelineWindowText(item: PlanningTimelineItem): ResourceStr {
+    if (item.available) return `${this.formatClock(item.startAtMs)}–${this.formatClock(item.endAtMs)}`;
+    return item.unavailableReason.length > 0 ? item.unavailableReason :
+      $r('app.string.planning_timeline_unavailable');
+  }
+
+  /** 将推荐拍摄时段投到当前观测夜的同一条轴上，只影响展示宽度，不参与排程决策。 */
+  private timelineLeadingWeight(item: PlanningTimelineItem): number {
+    return Math.max(0.01, this.timelineWindowRatio(item.startAtMs));
+  }
+
+  private timelineWindowWeight(item: PlanningTimelineItem): number {
+    const start: number = this.timelineWindowRatio(item.startAtMs);
+    const end: number = this.timelineWindowRatio(item.endAtMs);
+    return Math.max(0.02, end - start);
+  }
+
+  private timelineTrailingWeight(item: PlanningTimelineItem): number {
+    return Math.max(0.01, 1 - this.timelineWindowRatio(item.endAtMs));
+  }
+
+  private timelineWindowRatio(timestampMs: number): number {
+    const period: ObservationNightPeriod = this.activePeriod();
+    const durationMs: number = period.endAtMs - period.startAtMs;
+    if (durationMs <= 0) return 0;
+    return Math.max(0, Math.min(1, (timestampMs - period.startAtMs) / durationMs));
+  }
+
+  /** 观测夜固定以当地中午为边界；完整范围比只显示开始时刻更不容易让早晨用户误解日期。 */
+  private observationNightRangeText(): string {
+    const period: ObservationNightPeriod = this.activePeriod();
+    return `${this.formatDate(period.startAtMs)}–${this.formatDate(period.endAtMs)}`;
+  }
+
   private targetWindowText(summary: PlanningTargetSummary): string {
     if (summary.bestWindowStartAtMs !== undefined && summary.bestWindowEndAtMs !== undefined) {
       return `${this.formatClock(summary.bestWindowStartAtMs)}–${this.formatClock(summary.bestWindowEndAtMs)}`;
     }
     return summary.unavailableReason;
+  }
+
+  private targetRecommendedWindowText(summary: PlanningTargetSummary): string {
+    if (summary.recommendedCaptureStartAtMs !== undefined && summary.recommendedCaptureEndAtMs !== undefined) {
+      const astronomyOnly: string = summary.recommendedCaptureAstronomyOnly ? ' · 仅天文' : '';
+      return `${this.formatClock(summary.recommendedCaptureStartAtMs)}–` +
+        `${this.formatClock(summary.recommendedCaptureEndAtMs)}${astronomyOnly}`;
+    }
+    return summary.recommendedCaptureUnavailableReason;
   }
 
   private targetScoreText(summary: PlanningTargetSummary): string {

@@ -23,7 +23,11 @@ import {
 import { DevicePairingScanner } from './DevicePairingScanner';
 import { DevicePairingService } from './DevicePairingService';
 import { ObservationRunModePolicy } from './ObservationRunModePolicy';
-import { OnStepLX200Client } from './OnStepLX200Client';
+import {
+  ManualSlewDirection,
+  ManualSlewRate,
+  OnStepLX200Client
+} from './OnStepLX200Client';
 import { RaspberryPiClient } from './RaspberryPiClient';
 
 export interface DeviceConnectionCoordinatorState {
@@ -34,6 +38,8 @@ export interface DeviceConnectionCoordinatorState {
   mountCoordinatesTopocentric: boolean;
   locationSynced: boolean;
   tracking: boolean;
+  manualSlewDirection: ManualSlewDirection;
+  manualSlewDeadlineAtMs: number;
   operationBusy: boolean;
   mountRaHours: number;
   mountDecDegrees: number;
@@ -66,6 +72,8 @@ export type DeviceTaskActiveProvider = () => boolean;
  * 页面只提交明确事件并消费状态快照，不能再分别修改“连接、回零、同步、跟踪”证明。
  */
 export class DeviceConnectionCoordinator {
+  /** 比赛演示只允许短按点动；持续运动必须由专业控制器和物理限位承担。 */
+  static readonly MANUAL_SLEW_LIMIT_MS: number = 3000;
   private readonly stateListener: DeviceConnectionStateListener;
   private readonly messageListener: DeviceConnectionMessageListener;
   private readonly runModeProvider: DeviceRunModeProvider;
@@ -81,6 +89,10 @@ export class DeviceConnectionCoordinator {
   private mountCoordinatesTopocentric: boolean = false;
   private locationSynced: boolean = false;
   private tracking: boolean = false;
+  private manualSlewDirection: ManualSlewDirection = ManualSlewDirection.NONE;
+  private manualSlewDeadlineAtMs: number = 0;
+  private manualSlewTimer: number = -1;
+  private manualSlewGeneration: number = 0;
   private operationBusy: boolean = false;
   private mountRaHours: number = 0;
   private mountDecDegrees: number = 0;
@@ -136,6 +148,8 @@ export class DeviceConnectionCoordinator {
       mountCoordinatesTopocentric: this.mountCoordinatesTopocentric,
       locationSynced: this.locationSynced,
       tracking: this.tracking,
+      manualSlewDirection: this.manualSlewDirection,
+      manualSlewDeadlineAtMs: this.manualSlewDeadlineAtMs,
       operationBusy: this.operationBusy,
       mountRaHours: this.mountRaHours,
       mountDecDegrees: this.mountDecDegrees,
@@ -332,6 +346,9 @@ export class DeviceConnectionCoordinator {
     this.publish();
     try {
       if (this.mountConnection === ConnectionState.CONNECTED) {
+        if (this.manualSlewDirection !== ManualSlewDirection.NONE) {
+          await this.stopManualSlew('连接断开前已停止点动');
+        }
         await this.mountClient.disconnect();
         this.clearMountPolling();
         this.resetMountState(ConnectionState.DISCONNECTED);
@@ -413,6 +430,10 @@ export class DeviceConnectionCoordinator {
 
   async homeMount(): Promise<void> {
     if (!this.allowRealHardwareAction('赤道仪回零') || this.operationBusy) return;
+    if (this.manualSlewDirection !== ManualSlewDirection.NONE) {
+      this.report('请先松开方向键并确认点动停止，再执行回零');
+      return;
+    }
     if (this.mountConnection !== ConnectionState.CONNECTED || !this.mountCoordinatesTopocentric) {
       this.report('请先连接赤道仪并通过 TOPOCENTRIC 坐标模式自检');
       return;
@@ -433,6 +454,10 @@ export class DeviceConnectionCoordinator {
 
   async syncObserver(observer: ObserverState | undefined, simulatedTimeBlocked: boolean): Promise<void> {
     if (!this.allowRealHardwareAction('同步地点和时间') || this.operationBusy || observer === undefined) return;
+    if (this.manualSlewDirection !== ManualSlewDirection.NONE) {
+      this.report('手动点动期间不能同步地点和时间');
+      return;
+    }
     if (this.mountConnection !== ConnectionState.CONNECTED || !this.mountCoordinatesTopocentric) {
       this.report('赤道仪尚未完成连接自检，不能同步地点和时间');
       return;
@@ -464,6 +489,10 @@ export class DeviceConnectionCoordinator {
 
   async toggleTracking(): Promise<void> {
     if (!this.allowRealHardwareAction('控制恒星时跟踪') || this.operationBusy) return;
+    if (this.manualSlewDirection !== ManualSlewDirection.NONE) {
+      this.report('请先松开方向键并确认点动停止，再控制跟踪');
+      return;
+    }
     if (this.mountConnection !== ConnectionState.CONNECTED || !this.mountCoordinatesTopocentric ||
       !this.mountHomed || !this.locationSynced) {
       this.report('完成连接自检、两轴回零和地点时间同步后才能控制跟踪');
@@ -490,6 +519,10 @@ export class DeviceConnectionCoordinator {
 
   async parkMount(): Promise<void> {
     if (!this.allowRealHardwareAction('停放赤道仪') || this.operationBusy) return;
+    if (this.manualSlewDirection !== ManualSlewDirection.NONE) {
+      this.report('请先松开方向键并确认点动停止，再执行停放');
+      return;
+    }
     if (this.mountConnection !== ConnectionState.CONNECTED || !this.mountHomed) {
       this.report('赤道仪连接并完成回零后才能执行停放');
       return;
@@ -516,6 +549,96 @@ export class DeviceConnectionCoordinator {
   stopPolling(): void {
     this.clearMountPolling();
     this.clearGatewayPolling();
+    if (this.manualSlewDirection !== ManualSlewDirection.NONE) {
+      // 页面进入后台时 ArkUI 可能收不到 TouchType.Up，必须主动补发停止。
+      this.stopManualSlew('页面已离开，点动自动停止');
+    }
+  }
+
+  /**
+   * 启动按住式手动点动。先在本地建立方向事务，再发送单次合并命令；若松手回调先于
+   * Socket Promise 返回，generation 会阻止迟到的启动结果重新点亮运动状态。
+   */
+  async startManualSlew(direction: ManualSlewDirection,
+    rate: ManualSlewRate = ManualSlewRate.FINE): Promise<void> {
+    if (!this.allowRealHardwareAction('手动点动赤道仪')) return;
+    if (direction === ManualSlewDirection.NONE || this.operationBusy ||
+      this.manualSlewDirection !== ManualSlewDirection.NONE) return;
+    if (this.taskActiveProvider()) {
+      this.report('活动任务进行中，手动点动已锁定');
+      return;
+    }
+    if (this.mountConnection !== ConnectionState.CONNECTED || !this.mountCoordinatesTopocentric) {
+      this.report('请先连接赤道仪并通过 TOPOCENTRIC 坐标模式自检');
+      return;
+    }
+    if (!this.locationSynced) {
+      this.report('请先同步地点和设备时间，再使用安全点动');
+      return;
+    }
+    if (this.tracking) {
+      this.report('请先停止恒星时跟踪，再使用安全点动');
+      return;
+    }
+    if (this.mountSlewing) {
+      this.report('赤道仪正在执行其他运动，手动点动已锁定');
+      return;
+    }
+
+    const generation: number = ++this.manualSlewGeneration;
+    this.clearManualSlewTimer();
+    this.manualSlewDirection = direction;
+    this.manualSlewDeadlineAtMs = Date.now() + DeviceConnectionCoordinator.MANUAL_SLEW_LIMIT_MS;
+    this.operationBusy = true;
+    this.publish();
+    // 安全上限从手指按下开始计时，不能等待 Socket Promise 返回后才启动。
+    this.manualSlewTimer = setTimeout(() => {
+      this.stopManualSlew('已达到 3 秒安全上限，点动自动停止');
+    }, DeviceConnectionCoordinator.MANUAL_SLEW_LIMIT_MS);
+    try {
+      await this.mountClient.startManualSlew(direction, rate);
+      if (generation !== this.manualSlewGeneration ||
+        this.manualSlewDirection !== direction) {
+        await this.mountClient.stopManualSlew(direction);
+        return;
+      }
+      this.mountSlewing = true;
+      this.report(`赤道仪正在向${this.manualSlewDirectionText(direction)}点动；松手立即停止`);
+    } catch (error) {
+      if (generation === this.manualSlewGeneration) {
+        this.clearManualSlewTimer();
+        this.manualSlewDirection = ManualSlewDirection.NONE;
+        this.manualSlewDeadlineAtMs = 0;
+        this.mountSlewing = false;
+      }
+      this.report(`手动点动未启动：${error}`);
+    } finally {
+      this.operationBusy = false;
+      this.publish();
+    }
+  }
+
+  /** 松手、触摸取消、超时、页面离开和断开连接统一进入这一停止路径。 */
+  async stopManualSlew(reason: string = '已松开方向键，点动停止'): Promise<void> {
+    const direction: ManualSlewDirection = this.manualSlewDirection;
+    const wasActive: boolean = direction !== ManualSlewDirection.NONE;
+    const shouldSendStop: boolean = wasActive || this.mountConnection === ConnectionState.CONNECTED;
+    this.manualSlewGeneration++;
+    this.clearManualSlewTimer();
+    this.manualSlewDirection = ManualSlewDirection.NONE;
+    this.manualSlewDeadlineAtMs = 0;
+    this.mountSlewing = false;
+    this.publish();
+    if (!shouldSendStop) return;
+    try {
+      await this.mountClient.stopManualSlew(direction);
+      this.report(reason);
+    } catch (error) {
+      // 软件没有收到停止写入确认时，保持“可能仍在运动”的保守状态并允许再次按立即停止。
+      this.mountSlewing = true;
+      this.publish();
+      this.report(`点动停止命令发送失败，请立即使用物理急停：${error}`);
+    }
   }
 
   markLocationUnsynced(): void {
@@ -539,6 +662,7 @@ export class DeviceConnectionCoordinator {
   }
 
   applySimulationSnapshot(snapshot: DigitalTwinSnapshot): void {
+    this.clearManualSlewState();
     this.mountConnection = snapshot.mount.connection;
     this.gatewayServiceConnection = ConnectionState.SIMULATED;
     this.gatewayConnection = snapshot.camera.connection;
@@ -560,6 +684,7 @@ export class DeviceConnectionCoordinator {
 
   resetAfterSimulation(): void {
     this.stopPolling();
+    this.clearManualSlewState();
     this.resetMountState(ConnectionState.DISCONNECTED);
     this.gatewayServiceConnection = ConnectionState.DISCONNECTED;
     this.gatewayConnection = ConnectionState.DISCONNECTED;
@@ -671,7 +796,7 @@ export class DeviceConnectionCoordinator {
     this.mountConnection = state.connection;
     this.mountRaHours = state.rightAscensionHours;
     this.mountDecDegrees = state.declinationDegrees;
-    this.mountSlewing = state.slewing;
+    this.mountSlewing = this.manualSlewDirection !== ManualSlewDirection.NONE || state.slewing;
     this.mountUpdatedAtMs = state.updatedAtMs;
     // :GU# 的 H 仅表示当前处于机械零位；本连接周期内一旦确认过就保留回零证明。
     if (state.homed) this.mountHomed = true;
@@ -690,6 +815,7 @@ export class DeviceConnectionCoordinator {
   }
 
   private resetMountState(connection: ConnectionState): void {
+    this.clearManualSlewState();
     this.mountConnection = connection;
     this.mountHomed = false;
     this.mountCoordinatesTopocentric = false;
@@ -699,6 +825,28 @@ export class DeviceConnectionCoordinator {
     this.mountRaHours = 0;
     this.mountDecDegrees = 0;
     this.mountUpdatedAtMs = 0;
+  }
+
+  private clearManualSlewTimer(): void {
+    if (this.manualSlewTimer >= 0) {
+      clearTimeout(this.manualSlewTimer);
+      this.manualSlewTimer = -1;
+    }
+  }
+
+  private clearManualSlewState(): void {
+    this.manualSlewGeneration++;
+    this.clearManualSlewTimer();
+    this.manualSlewDirection = ManualSlewDirection.NONE;
+    this.manualSlewDeadlineAtMs = 0;
+  }
+
+  private manualSlewDirectionText(direction: ManualSlewDirection): string {
+    if (direction === ManualSlewDirection.NORTH) return '北';
+    if (direction === ManualSlewDirection.SOUTH) return '南';
+    if (direction === ManualSlewDirection.EAST) return '东';
+    if (direction === ManualSlewDirection.WEST) return '西';
+    return '未知方向';
   }
 
   private allowRealHardwareAction(actionName: string): boolean {

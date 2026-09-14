@@ -1,6 +1,8 @@
 import { common } from '@kit.AbilityKit';
 import { FrameCallback } from '@kit.ArkUI';
+import router from '@ohos.router';
 import { ArSkyDome } from '../components/ArSkyDome';
+import { AppScaffold } from '../components/AppScaffold';
 import { DeviceCameraPreview } from '../components/DeviceCameraPreview';
 import { DeviceWorkspace } from '../components/DeviceWorkspace';
 import lazy { HuaweiArCameraView } from '../components/HuaweiArCameraView';
@@ -9,14 +11,17 @@ import { NormalSkyWorkspace } from '../components/NormalSkyWorkspace';
 import { NormalSkyOrientationOverlay } from '../components/NormalSkyOrientationOverlay';
 import { NormalSkyTimeControls } from '../components/NormalSkyTimeControls';
 import { PlanningDrawer } from '../components/PlanningDrawer';
-import { PostWorkspace } from '../components/PostWorkspace';
+import { ResultsWorkspace } from '../components/ResultsWorkspace';
 import { SkyWorkspace } from '../components/SkyWorkspace';
 import { TaskWorkspace } from '../components/TaskWorkspace';
-import { WorkspaceNavigationDock } from '../components/WorkspaceNavigationDock';
-import { WorkspaceTransitionHost } from '../components/WorkspaceTransitionHost';
 import { CelestialCatalog } from '../data';
 import {
   ArCalibration,
+  AppDestination,
+  AppLayoutClass,
+  AppMiniBarKind,
+  AppMiniBarPresentation,
+  AppWorkspaceLayout,
   CameraPreflightResult,
   CatalogPrecision,
   CelestialObject,
@@ -66,6 +71,7 @@ import {
   WeatherDataStatus
 } from '../models';
 import { DEFAULT_SKY_LAYERS } from '../models/NormalSkyModels';
+import { SessionStatus } from '../models/TaskSessionModels';
 import { SkyGpuRendererPhase } from '../models/SkyRenderModels';
 import {
   ArTrackingQuality,
@@ -80,6 +86,7 @@ import type {
 import { HuaweiArViewPhase } from '../models/HuaweiArModels';
 import {
   AstronomyService,
+  AppLayoutService,
   CameraHandFrameSource,
   DevicePoseService,
   DeviceConnectionCoordinator,
@@ -122,6 +129,8 @@ import {
   VisibleStar,
   VisibleStarCatalogMetadata,
   VisibleStarCatalogService,
+  XiaoyiAgentPhase,
+  XiaoyiAgentService,
   UnavailableHandLandmarkAnalyzer
 } from '../services';
 import { ArEngineCapabilityService } from '../services/ArEngineCapabilityService';
@@ -206,15 +215,20 @@ class NormalSceneFrameCallback extends FrameCallback {
 @Entry
 @Component
 struct Index {
-  @State private activeSection: number = 0;
+  @State private activeDestination: AppDestination = AppDestination.SKY;
   @State private workspaceDirection: number = 1;
   @State private observationRunMode: ObservationRunMode = ObservationRunMode.REAL;
   @State private digitalTwinSnapshot: DigitalTwinSnapshot | undefined = undefined;
   @State private digitalTwinPlaying: boolean = false;
   @State private digitalTwinPhaseText: string = '';
   @State private digitalTwinSourceText: string = '';
-  @State private skyMode: number = 0;
+  @State private skyMode: number = 1;
   @State private selectedTargetId: string = 'star-vega';
+  /** 小艺状态只来自 Agent Framework Kit 的实时探测，不能凭 API Level 或设备型号假设可用。 */
+  @State private xiaoyiAgentPhase: XiaoyiAgentPhase = XiaoyiAgentPhase.NOT_CONFIGURED;
+  /** 系统组件的初始问题不能依赖已挂载后的 options 热更新；目标变化时使用此 ID 重建组件。 */
+  @State private xiaoyiAgentQueryTargetId: string = '';
+  @State private xiaoyiAgentQueryText: string = '';
   @State private targetSearch: string = '';
   @State private gestureEnabled: boolean = false;
   @State private gestureStatus: string = '手势模型尚未预热';
@@ -235,7 +249,11 @@ struct Index {
     NormalSkyViewStateService.defaultState());
   @State private normalScene: NormalSkyScene = emptyNormalSkyScene();
   @State private normalLayers: SkyLayerVisibility = DEFAULT_SKY_LAYERS;
-  @State private normalBackdropMode: SkyBackdropMode = SkyBackdropMode.NAVIGATION;
+  /**
+   * 普通星图是默认首屏，首帧应优先尝试展示真实银河底图；Native GPU 未就绪或失败时，
+   * 下方状态机仍会保留 Canvas 导航星图，因此这里不会把首屏退化为黑屏或空白背景。
+   */
+  @State private normalBackdropMode: SkyBackdropMode = SkyBackdropMode.VISIBLE_PHOTOGRAPHY;
   /**
    * 页面只保存 Native GPU 后端的真实状态。READY 表示 6000×3000 银河纹理首帧已经交换，
    * NormalSkyMap 此时才透明并隐藏纹理中已有的普通恒星，加载或失败期间始终保留导航星图。
@@ -275,6 +293,8 @@ struct Index {
   @State private taskHistory: TaskSession[] = [];
   @State private taskStoreReady: boolean = false;
   @State private taskStoreWarning: string = '';
+  /** 首次进入本页显示版本边界，避免用户把比赛演示能力误认为正式商用承诺。 */
+  @State private showDemoVersionNotice: boolean = true;
   @State private taskStopRequested: boolean = false;
   @State private cameraPreflightResult: CameraPreflightResult | undefined = undefined;
   @State private emergencyMessage: string = '';
@@ -381,7 +401,7 @@ struct Index {
     (message: string): void => { this.operationMessage = message; },
     (): void => {
       this.setCapturePanelVisible(false);
-      this.changeActiveSection(2);
+      this.navigateToDestination(AppDestination.TASK);
     });
   private readonly planningCoordinator: PlanningCoordinator = new PlanningCoordinator(
     (): CelestialObject => this.selectedTarget(),
@@ -400,6 +420,7 @@ struct Index {
     new NormalSkySceneService(this.visibleStarCatalog, this.normalSkyCatalog);
   private readonly skyDomeSceneService: SkyDomeSceneService = new SkyDomeSceneService();
   private readonly gestureInterpreter: GestureInterpreter = new GestureInterpreter();
+  private readonly xiaoyiAgentService: XiaoyiAgentService = new XiaoyiAgentService();
   private readonly normalSkyInteractionController: NormalSkyInteractionController =
     new NormalSkyInteractionController(
       this.normalViewState,
@@ -410,7 +431,9 @@ struct Index {
       },
       (): void => { this.scheduleNormalSceneUpdate(true); },
       (): void => {
-        if (this.activeSection === 0 && this.skyMode === 1) this.updateNormalScene();
+        if (this.activeDestination === AppDestination.SKY && this.skyMode === 1) {
+          this.updateNormalScene();
+        }
       });
   private readonly nativeSkyRenderCoordinator: NativeSkyRenderCoordinator =
     new NativeSkyRenderCoordinator((status: SkySurveyBackdropStatus,
@@ -461,6 +484,8 @@ struct Index {
   private lastAcceptedGestureFrameAtMs: number = 0;
   private gestureSourceRunGeneration: number = 0;
   private lastGestureMetricsAtMs: number = 0;
+  /** 页面销毁或重新进入时使旧的异步能力探测失效，防止迟到结果覆盖当前界面。 */
+  private xiaoyiAgentCheckGeneration: number = 0;
   private pageVisible: boolean = false;
   aboutToAppear(): void {
     this.pageVisible = true;
@@ -468,27 +493,7 @@ struct Index {
     this.digitalTwinReplayService.subscribe(this.digitalTwinListener);
     this.initializeTaskSessions();
     this.initializeDeviceConnectionSettings();
-    const arCapability = ArEngineCapabilityService.inspect();
-    this.huaweiArViewEnabled = arCapability.available;
-    this.arTrackingText = arCapability.available ? 'AR Engine 初始化' : '传感器天穹';
-    try {
-      this.poseService.start((pose: DevicePose) => {
-        this.lastSensorPose = pose;
-        // 传感器订阅保持常驻以便返回 AR 页面时迅速恢复，但非 AR 页面不写顶层 @State，
-        // 避免设备、任务、后期和普通星图也被 50 Hz 姿态事件反复触发整页更新。
-        if (this.activeSection !== 0 || this.skyMode !== 0 || this.arEngineOrientation !== undefined) {
-          return;
-        }
-        this.poseHeading = pose.headingDegrees;
-        this.posePitch = pose.pitchDegrees;
-        this.poseRoll = pose.rollDegrees;
-        this.poseReady = true;
-        this.updateProjectedTargets();
-      });
-    } catch (error) {
-      this.poseReady = false;
-      this.operationMessage = `姿态传感器不可用：${error}`;
-    }
+    if (this.skyMode === 0) this.startArExperimentRuntime();
     this.loadVisibleStarCatalog();
     this.loadNormalSkyCatalog();
     this.updateNormalScene();
@@ -502,8 +507,38 @@ struct Index {
     if (this.gatewayServiceConnection === ConnectionState.CONNECTED) this.startGatewayPolling();
   }
 
+  /** AR 只在实验功能明确打开后检查能力并订阅姿态，普通星图不应为此产生权限或错误提示。 */
+  private startArExperimentRuntime(): void {
+    // AR 页面可能在上一次初始化失败后再次进入；先停止旧传感器订阅并清除旧姿态，
+    // 避免两个回调同时刷新天穹、加重相机缓冲压力。
+    this.poseService.stop();
+    this.arEngineOrientation = undefined;
+    this.arEngineFrameTimestampNs = 0;
+    const arCapability = ArEngineCapabilityService.inspect();
+    this.huaweiArViewEnabled = arCapability.available;
+    this.arTrackingText = arCapability.available ? 'AR Engine 初始化' : '传感器天穹';
+    try {
+      this.poseService.start((pose: DevicePose) => {
+        this.lastSensorPose = pose;
+        if (this.activeDestination !== AppDestination.SKY || this.skyMode !== 0 ||
+          this.arEngineOrientation !== undefined) {
+          return;
+        }
+        this.poseHeading = pose.headingDegrees;
+        this.posePitch = pose.pitchDegrees;
+        this.poseRoll = pose.rollDegrees;
+        this.poseReady = true;
+        this.updateProjectedTargets();
+      });
+    } catch (error) {
+      this.poseReady = false;
+      this.operationMessage = `AR 实验功能不可用：${error}`;
+    }
+  }
+
   aboutToDisappear(): void {
     this.pageVisible = false;
+    this.xiaoyiAgentCheckGeneration++;
     this.digitalTwinReplayService.pause();
     this.digitalTwinReplayService.unsubscribe(this.digitalTwinListener);
     this.digitalTwinPlaying = false;
@@ -528,24 +563,57 @@ struct Index {
     this.handFrameSource.close();
   }
 
+  /**
+   * ARView 使用原生相机 Surface，不能只把 skyMode 改回普通星图。
+   * 退出动作必须先使 ARView 卸载、停止传感器回调并清除原生姿态，再恢复普通星图，
+   * 否则离开 AR 后相机仍可能继续占用缓冲区，造成界面无响应或反复报错。
+   */
+  private exitArExperiment(): void {
+    if (this.skyMode !== 0) {
+      return;
+    }
+    this.huaweiArViewEnabled = false;
+    this.arEngineOrientation = undefined;
+    this.arEngineFrameTimestampNs = 0;
+    this.poseService.stop();
+    this.arTrackingText = '已退出 AR 天穹';
+    this.operationMessage = '';
+    this.getUIContext().animateTo(MotionTokens.standard(), () => {
+      this.skyMode = 1;
+    });
+    this.prewarmGestureModel();
+    this.updateGestureCameraActivity();
+    this.updateNormalScene();
+  }
+
+  /** AR 实验页面拦截系统返回键，确保即使浮层被原生相机 Surface 遮挡也能返回普通星图。 */
+  onBackPress(): boolean {
+    if (this.skyMode !== 0) {
+      return false;
+    }
+    this.exitArExperiment();
+    return true;
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      if (this.activeSection === 0) {
-        WorkspaceTransitionHost({
-          motionDirection: this.workspaceDirection,
-          content: (): void => { this.SkyWorkspace(); }
-        })
-      } else if (this.isPhoneWorkspace()) {
-        WorkspaceTransitionHost({
-          motionDirection: this.workspaceDirection,
-          content: (): void => { this.PhoneWorkspaceShell(); }
-        })
-      } else {
-        WorkspaceTransitionHost({
-          motionDirection: this.workspaceDirection,
-          content: (): void => { this.TabletWorkspaceShell(); }
-        })
-      }
+      AppScaffold({
+        destination: this.activeDestination,
+        layout: this.appWorkspaceLayout(),
+        miniBar: this.miniBarPresentation(),
+        skyContent: (): void => { this.SkyDestinationPage(); },
+        planningContent: (): void => { this.PlanningDestinationPage(); },
+        deviceContent: (): void => { this.DeviceDestinationPage(); },
+        taskContent: (): void => { this.TaskDestinationPage(); },
+        resultsContent: (): void => { this.ResultsDestinationPage(); },
+        onDestinationChange: (destination: AppDestination): void => {
+          this.navigateToDestination(destination);
+        },
+        onMiniBarAction: (): void => {
+          this.navigateToDestination(this.activeTaskSession === undefined ?
+            AppDestination.DEVICE : AppDestination.TASK);
+        }
+      })
 
       if (this.showCapturePanel) {
         this.CaptureOverlay()
@@ -553,6 +621,10 @@ struct Index {
 
       if (this.simulationActive()) {
         this.DigitalTwinWatermark()
+      }
+
+      if (this.showDemoVersionNotice) {
+        this.DemoVersionNotice()
       }
     }
     .width('100%')
@@ -564,6 +636,113 @@ struct Index {
       if (Number.isFinite(width) && width > 0) this.contentViewportWidth = width;
       if (Number.isFinite(height) && height > 0) this.contentViewportHeight = height;
     })
+  }
+
+  /**
+   * 启动提示使用页面内模态层而非系统 AlertDialog，保证在沉浸式窗口、分屏和 Pad 横屏下
+   * 都与应用的暗色星图保持一致；仅拦截首次进入的操作，不影响底图和离线目录的后台加载。
+   */
+  @Builder
+  private DemoVersionNotice() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column({ space: 16 }) {
+        SymbolGlyph($r('sys.symbol.info_circle_fill'))
+          .fontSize(28).fontColor([$r('app.color.app_brand')])
+
+        Text($r('app.string.demo_version_notice_title'))
+          .fontSize(20).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.sky_text_primary')).textAlign(TextAlign.Center)
+
+        Text($r('app.string.demo_version_notice_message'))
+          .fontSize(14).lineHeight(22).textAlign(TextAlign.Center)
+          .fontColor($r('app.color.sky_text_secondary'))
+
+        Button($r('app.string.demo_version_notice_confirm'))
+          .width('100%').height(48).fontSize(15).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.app_on_brand')).backgroundColor($r('app.color.app_brand'))
+          .borderRadius(24)
+          .onClick((): void => { this.showDemoVersionNotice = false; })
+      }
+      .width(this.isPhoneWorkspace() ? '84%' : 360)
+      .padding(24)
+      .backgroundColor($r('app.color.app_surface_primary'))
+      .border({ width: 1, color: $r('app.color.sky_border') })
+      .borderRadius($r('app.float.corner_card'))
+      .shadow({ radius: 28, color: '#B8000000', offsetX: 0, offsetY: 12 })
+    }
+    .width('100%').height('100%')
+    .backgroundColor('#99000000')
+    .zIndex(1000)
+  }
+
+  @Builder
+  private SkyDestinationPage() {
+    if (this.activeDestination === AppDestination.SKY) {
+      this.SkyWorkspace()
+    }
+  }
+
+  @Builder
+  private PlanningDestinationPage() {
+    if (this.activeDestination === AppDestination.PLANNING) {
+      PlanningDrawer({
+        fullPage: true,
+        expandedLayout: this.appWorkspaceLayout().layoutClass === AppLayoutClass.EXPANDED,
+        pageMargin: this.appWorkspaceLayout().pageMargin,
+        drawerWidth: this.contentViewportWidth,
+        drawerHeight: this.contentViewportHeight,
+        pageState: this.planningPageState(),
+        period: this.planningPeriod(),
+        dayOffset: this.planningDayOffset,
+        activeTargetId: this.activePlanningTarget().id,
+        activeTargetName: this.activePlanningTarget().nameZh,
+        activeDesignation: this.activePlanningTarget().designation,
+        activeTargetIncluded: this.plannedTargetIds.includes(this.activePlanningTarget().id),
+        targetCount: this.plannedTargetIds.length,
+        snapshot: this.activePlanningSnapshot,
+        targetSummaries: this.plannedTargetSummaries,
+        weatherMessage: this.weatherMessage,
+        weatherDetailsText: this.weatherDetailsText(),
+        locationText: this.locationText,
+        locationSource: this.planningLocationSource,
+        locationEditorOpen: this.planningLocationEditorOpen,
+        manualLatitudeText: this.manualLatitudeText,
+        manualLongitudeText: this.manualLongitudeText,
+        busy: this.planningBusy || this.planningLocationBusy,
+        onDayChange: (dayOffset: number): void => { this.selectPlanningDay(dayOffset); },
+        onToggleLocationEditor: (): void => { this.togglePlanningLocationEditor(); },
+        onLatitudeChange: (value: string): void => { this.planningCoordinator.setManualLatitude(value); },
+        onLongitudeChange: (value: string): void => { this.planningCoordinator.setManualLongitude(value); },
+        onApplyManualLocation: (): void => { this.applyManualPlanningLocation(); },
+        onUseCurrentLocation: (): void => { this.refreshLocation(); },
+        onRefreshWeather: (): void => { this.refreshWeatherForecast(); },
+        onSharePlan: (): void => { this.shareActivePlanningSnapshot(); },
+        onAddActiveTarget: (): void => { this.addActivePlanningTargetToPlan(); },
+        onSelectTarget: (targetId: string): void => { this.selectPlanningTarget(targetId); },
+        onRemoveTarget: (targetId: string): void => { this.removePlannedTarget(targetId); }
+      })
+    }
+  }
+
+  @Builder
+  private DeviceDestinationPage() {
+    if (this.activeDestination === AppDestination.DEVICE) {
+      this.ActiveWorkspaceContent()
+    }
+  }
+
+  @Builder
+  private TaskDestinationPage() {
+    if (this.activeDestination === AppDestination.TASK) {
+      this.ActiveWorkspaceContent()
+    }
+  }
+
+  @Builder
+  private ResultsDestinationPage() {
+    if (this.activeDestination === AppDestination.RESULTS) {
+      this.ActiveWorkspaceContent()
+    }
   }
 
   @Builder
@@ -589,8 +768,11 @@ struct Index {
 
   @Builder
   private ActiveWorkspaceContent() {
-    this.Header()
-    if (this.activeSection === 1) {
+    Column() {
+      if (this.activeDestination !== AppDestination.RESULTS) {
+        this.Header()
+      }
+      if (this.activeDestination === AppDestination.DEVICE) {
       DeviceWorkspace({
         compact: this.contentViewportWidth < 900,
         pageMargin: this.workspacePageMargin(),
@@ -660,7 +842,7 @@ struct Index {
         onParkMount: (): void => { this.parkMount(); }
       })
         .transition(MotionTokens.page(this.workspaceDirection))
-    } else if (this.activeSection === 2) {
+      } else if (this.activeDestination === AppDestination.TASK) {
       TaskWorkspace({
         compact: TaskSessionPresentationService.resolveLayout(this.contentViewportWidth).compact,
         pageMargin: TaskSessionPresentationService.resolveLayout(this.contentViewportWidth).pageMargin,
@@ -693,106 +875,22 @@ struct Index {
         onShareReport: (): void => { this.shareDisplayedTaskReport(); }
       })
         .transition(MotionTokens.page(this.workspaceDirection))
-    } else {
-      PostWorkspace({
+      } else {
+      ResultsWorkspace({
         compact: this.isCompactWorkspace(),
         pageMargin: this.workspacePageMargin(),
+        activeSession: this.activeTaskSession,
+        history: this.taskHistory,
         aiEndpoint: this.aiEndpoint,
         aiToken: this.aiToken,
         aiStatus: this.aiStatus,
         aiConfigured: this.aiConfiguredValue,
-        stackFileUrl: this.stackFileUrl,
-        aiFileUrl: this.aiFileUrl,
-        aiModelVersion: this.aiModelVersion,
-        timelapseFileUrl: this.timelapseFileUrl,
-        plateSolveCount: this.plateSolveCount,
-        correctionCount: this.correctionCount,
-        completedFrames: this.completedFrames,
         onEndpointChange: (value: string): void => { this.taskSessionCoordinator.setAiEndpoint(value); },
         onTokenChange: (value: string): void => { this.taskSessionCoordinator.setAiToken(value); },
         onApplyConfiguration: (): void => { this.applyAiConfiguration(); }
       })
         .transition(MotionTokens.page(this.workspaceDirection))
-    }
-  }
-
-  @Builder
-  private WorkspaceRail() {
-    Column() {
-      if (this.activeSection === 1) {
-        this.SharedNavigationDock(false, 1, 0)
-      } else if (this.activeSection === 2) {
-        this.SharedNavigationDock(false, 2, 0)
-      } else {
-        this.SharedNavigationDock(false, 3, 0)
       }
-    }
-    .width(104)
-    .height('100%')
-    .padding({ left: 16, right: 16, top: 24 })
-    .backgroundColor($r('app.color.app_background_primary'))
-  }
-
-  @Builder
-  private CompactBottomNavigation() {
-    Column() {
-      if (this.activeSection === 1) {
-        this.SharedNavigationDock(true, 1, 0)
-      } else if (this.activeSection === 2) {
-        this.SharedNavigationDock(true, 2, 0)
-      } else {
-        this.SharedNavigationDock(true, 3, 0)
-      }
-    }
-    .width('100%')
-    .padding({ left: 16, right: 16, bottom: 8 })
-    .backgroundColor($r('app.color.app_background_primary'))
-  }
-
-  @Builder
-  private SharedNavigationDock(compact: boolean, activeSection: number, activeSkyPanel: number) {
-    WorkspaceNavigationDock({
-      compact: compact,
-      veryNarrow: compact && this.contentViewportWidth < 360,
-      activeSection: activeSection,
-      activeSkyPanel: activeSkyPanel,
-      showEmergency: this.mountConnection !== ConnectionState.DISCONNECTED ||
-        this.gatewayConnection !== ConnectionState.DISCONNECTED || this.taskStatus === TaskStatus.RUNNING,
-      onTarget: (): void => { this.navigateToSkyPanel(1); },
-      onPlanning: (): void => { this.navigateToSkyPanel(2); },
-      onDevice: (): void => { this.navigateToSection(1); },
-      onTask: (): void => { this.navigateToSection(2); },
-      onPost: (): void => { this.navigateToSection(3); },
-      onImmersive: (): void => { this.navigateToImmersiveSky(); },
-      onEmergency: (): void => { this.triggerEmergencyStop(); }
-    })
-  }
-
-  @Builder
-  private PhoneWorkspaceShell() {
-    Column() {
-      Column() {
-        this.ActiveWorkspaceContent()
-      }
-      .layoutWeight(1)
-      .width('100%')
-      .backgroundColor($r('app.color.app_background_primary'))
-      this.CompactBottomNavigation()
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  @Builder
-  private TabletWorkspaceShell() {
-    Row() {
-      this.WorkspaceRail()
-      Column() {
-        this.ActiveWorkspaceContent()
-      }
-      .layoutWeight(1)
-      .height('100%')
-      .backgroundColor($r('app.color.app_background_primary'))
     }
     .width('100%')
     .height('100%')
@@ -814,17 +912,6 @@ struct Index {
       }
       .layoutWeight(1)
 
-      if (this.activeSection === 0) {
-        Row() {
-          this.ModeButton('AR 星图', 0)
-          this.ModeButton('普通星图', 1)
-        }
-        .padding(3)
-        .height(40)
-        .backgroundColor('#151922')
-        .borderRadius(6)
-      }
-
       if (this.isCompactWorkspace()) {
         this.HeaderStatus('状态', this.connectionText(this.mountConnection), this.connectionColor(this.mountConnection))
       } else {
@@ -833,23 +920,9 @@ struct Index {
       }
     }
     .width('100%')
-    .height(this.isPhoneWorkspace() ? 82 : 92)
-    .padding({ left: this.isPhoneWorkspace() ? 16 : 32, right: this.isPhoneWorkspace() ? 16 : 32,
-      top: this.isPhoneWorkspace() ? 16 : 20 })
+    .height(this.isPhoneWorkspace() ? 108 : 120)
+    .padding({ left: this.workspacePageMargin(), right: this.workspacePageMargin(), top: 40 })
     .border({ width: { bottom: 1 }, color: $r('app.color.app_divider') })
-  }
-
-  @Builder
-  private ModeButton(label: string, mode: number) {
-    Button(label)
-      .height(40)
-      .padding({ left: 16, right: 16 })
-      .fontSize($r('app.float.font_body'))
-      .fontWeight(this.skyMode === mode ? FontWeight.Bold : FontWeight.Medium)
-      .fontColor(this.skyMode === mode ? $r('app.color.app_on_brand') : $r('app.color.app_text_secondary'))
-      .backgroundColor(this.skyMode === mode ? $r('app.color.app_brand') : 'transparent')
-      .borderRadius($r('app.float.corner_control'))
-      .onClick(() => { this.selectSkyMode(mode); })
   }
 
   @Builder
@@ -875,6 +948,8 @@ struct Index {
   private SkyWorkspace() {
     SkyWorkspace({
       skyMode: this.skyMode,
+      showWorkspaceNavigation: false,
+      leftNavigationInset: this.skyLeftNavigationInset(),
       chromeVisible: this.skyChromeVisible,
       overlayPanel: this.skyOverlayPanel,
       viewportWidth: this.skyViewportWidth,
@@ -924,6 +999,7 @@ struct Index {
         this.performTargetSearch();
       },
       onOpenPanel: (panel: number): void => { this.openSkyPanel(panel); },
+      onOpenPlanning: (): void => { this.navigateToDestination(AppDestination.PLANNING); },
       onNavigate: (section: number): void => { this.navigateToSection(section); },
       onImmersive: (): void => { this.navigateToImmersiveSky(); },
       onChromeVisibleChange: (visible: boolean): void => {
@@ -936,6 +1012,7 @@ struct Index {
         this.operationMessage = '';
       },
       onModeChange: (mode: number): void => { this.selectSkyMode(mode); },
+      onReturnNormal: (): void => { this.exitArExperiment(); },
       onDomeRevealChange: (level: number): void => {
         this.getUIContext().animateTo(MotionTokens.quick(), () => { this.skyDomeRevealLevel = level; });
         this.updateProjectedTargets(true);
@@ -1063,7 +1140,6 @@ struct Index {
       onResetNorth: (): void => { this.resetNormalSkyNorth(); },
       onZoomIn: (): void => { this.zoomNormalSky(1.35); },
       onZoomOut: (): void => { this.zoomNormalSky(0.74); },
-      onToggleOrientation: (): void => { this.toggleNormalSkyOrientation(); },
       onTogglePanel: (): void => {
         this.normalLayerPanelOpen = !this.normalLayerPanelOpen;
         this.scheduleNormalSceneUpdate();
@@ -1074,7 +1150,8 @@ struct Index {
       onLayerChange: (layer: number, enabled: boolean): void => { this.setNormalLayer(layer, enabled); },
       onBackdropModeChange: (mode: SkyBackdropMode): void => {
         this.setNormalSkyBackdropMode(mode);
-      }
+      },
+      onOpenArExperiment: (): void => { this.selectSkyMode(0); }
     })
   }
 
@@ -1185,6 +1262,8 @@ struct Index {
           Text(this.selectedTarget().description)
             .fontSize(14).lineHeight(22).fontColor($r('app.color.sky_text_secondary')).width('100%')
 
+          this.XiaoyiAgentPanel()
+
           Column({ space: 7 }) {
             this.TargetInfoLine(0)
             this.TargetInfoLine(1)
@@ -1282,6 +1361,55 @@ struct Index {
     .borderRadius($r('app.float.corner_modal'))
     .position({ x: this.skyDrawerX(), y: this.skyDrawerY() })
     .transition(MotionTokens.drawer(this.useSkyBottomSheet()))
+  }
+
+  @Builder
+  private XiaoyiAgentPanel() {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Circle().width(8).height(8).fill(this.xiaoyiAgentStatusColor())
+        Text($r('app.string.xiaoyi_agent_title'))
+          .fontSize(14).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.sky_text_primary'))
+      }
+      .width('100%')
+
+      if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.READY) {
+        Text($r('app.string.xiaoyi_agent_ready_detail'))
+          .fontSize(12).lineHeight(18).fontColor($r('app.color.sky_text_secondary')).width('100%')
+        /**
+         * Agent Framework Kit 位于独立路由页，避免没有预装该系统 HSP 的设备在首页加载期崩溃。
+         * 先把当前公开天体问题写入共享状态，再由路由页按需创建真实 FunctionComponent。
+         */
+        Button($r('app.string.xiaoyi_agent_open'))
+          .width('100%').height(48).fontSize(14).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.sky_text_primary'))
+          .backgroundColor($r('app.color.app_brand')).borderRadius(24)
+          .onClick((): void => { this.openXiaoyiAgent(); })
+        Text($r('app.string.xiaoyi_agent_context_note'))
+          .fontSize(10).lineHeight(15).fontColor($r('app.color.sky_text_tertiary')).width('100%')
+      } else if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.CHECKING) {
+        Row({ space: 8 }) {
+          LoadingProgress().width(18).height(18).color($r('app.color.app_brand'))
+          Text($r('app.string.xiaoyi_agent_checking'))
+            .fontSize(12).fontColor($r('app.color.sky_text_secondary'))
+        }
+        .width('100%').height(30)
+      } else {
+        Text(this.xiaoyiAgentStatusText())
+          .fontSize(12).lineHeight(18).fontColor($r('app.color.sky_text_secondary')).width('100%')
+        if (this.shouldShowXiaoyiAgentRetry()) {
+          Button($r('app.string.xiaoyi_agent_retry'))
+            .width('100%').height(40).fontSize(12).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.sky_text_primary'))
+            .backgroundColor($r('app.color.app_surface_primary')).borderRadius(20)
+            .onClick(() => { this.refreshXiaoyiAgentCapability(); })
+        }
+      }
+    }
+    .width('100%').padding(12).backgroundColor($r('app.color.sky_surface_soft'))
+    .border({ width: 1, color: $r('app.color.sky_border') })
+    .borderRadius($r('app.float.corner_card'))
   }
 
   @Builder
@@ -1604,7 +1732,76 @@ struct Index {
   }
 
   private workspacePageMargin(): number {
-    return this.isPhoneWorkspace() ? 16 : 32;
+    return this.appWorkspaceLayout().pageMargin;
+  }
+
+  private appWorkspaceLayout(): AppWorkspaceLayout {
+    return AppLayoutService.resolve(this.contentViewportWidth);
+  }
+
+  /** 左侧悬浮胶囊只在展开横屏出现；紧凑窗口继续保留星图原有的 16vp 左边距。 */
+  private skyLeftNavigationInset(): number {
+    const layout: AppWorkspaceLayout = this.appWorkspaceLayout();
+    return layout.layoutClass === AppLayoutClass.EXPANDED ? layout.tabBarWidth : 0;
+  }
+
+  private miniBarPresentation(): AppMiniBarPresentation {
+    const session: TaskSession | undefined = this.displayedTaskSession();
+    if (session !== undefined && (session.status === SessionStatus.PREPARING ||
+      session.status === SessionStatus.RUNNING || session.status === SessionStatus.WAITING_FOR_USER ||
+      session.status === SessionStatus.INTERRUPTED)) {
+      return {
+        kind: AppMiniBarKind.ACTIVE_SESSION,
+        title: session.target.name,
+        detail: this.taskStage.length > 0 ? this.taskStage : session.statusDetail,
+        progressText: session.kind === 'observation' ? '观测中' :
+          `${session.completedFrames}/${session.plan.frameCount}`
+      };
+    }
+    if (this.digitalTwinPlaying) {
+      return {
+        kind: AppMiniBarKind.DIGITAL_TWIN,
+        title: $r('app.string.digital_twin_watermark'),
+        detail: this.digitalTwinPhaseText.length > 0 ? this.digitalTwinPhaseText :
+          $r('app.string.digital_twin_waiting'),
+        progressText: $r('app.string.digital_twin_play')
+      };
+    }
+    return { kind: AppMiniBarKind.HIDDEN, title: '', detail: '', progressText: '' };
+  }
+
+  /**
+   * 一级导航必须在这里统一收口。离开星图时先终止高频交互和前摄，再让 HdsTabs 更新内容，
+   * 否则规划页虽然已出现，普通星图的手势帧仍可能占用主线程。
+   */
+  private navigateToDestination(destination: AppDestination): void {
+    if (destination === this.activeDestination) {
+      if (destination === AppDestination.PLANNING) this.refreshPlanningAndWeather();
+      return;
+    }
+    if (this.activeDestination === AppDestination.SKY && this.skyMode === 1) {
+      this.clearNormalMotion();
+      this.finishNormalSceneInteraction();
+    }
+    this.workspaceDirection = AppLayoutService.indexOf(destination) >
+      AppLayoutService.indexOf(this.activeDestination) ? 1 : -1;
+    this.activeDestination = destination;
+    this.showCapturePanel = destination === AppDestination.SKY ? this.showCapturePanel : false;
+    if (destination === AppDestination.PLANNING) {
+      this.ensureActivePlanningTarget();
+      this.skyOverlayPanel = 0;
+      this.planningLocationEditorOpen = false;
+      this.refreshPlanningAndWeather();
+    } else if (destination === AppDestination.SKY) {
+      this.skyChromeVisible = true;
+      if (this.skyMode === 1) {
+        this.prewarmGestureModel();
+        this.updateNormalScene();
+      } else {
+        this.updateProjectedTargets(true);
+      }
+    }
+    this.updateGestureCameraActivity();
   }
 
   private skyTopChromeY(): number {
@@ -1613,72 +1810,54 @@ struct Index {
   }
 
   private navigateToSection(section: number): void {
-    this.changeActiveSection(section);
-    if (section === 0) {
-      this.skyChromeVisible = true;
-      this.updateGestureCameraActivity();
-      if (this.skyMode === 0) this.updateProjectedTargets(true);
-      if (this.skyMode === 1) {
-        this.prewarmGestureModel();
-        // 从其他工作区返回时立即恢复精确目录，不能等待下一次触摸或分钟定时器。
-        this.updateNormalScene();
-      }
-    }
-  }
-
-  /** 从设备、任务或后期返回星图时直接打开指定抽屉，不能沿用星图内“再次点击关闭”的切换语义。 */
-  private navigateToSkyPanel(panel: number): void {
-    if (panel === 2) this.ensureActivePlanningTarget();
-    this.workspaceDirection = -1;
-    this.getUIContext().animateTo(MotionTokens.standard(), () => {
-      this.activeSection = 0;
-      this.skyChromeVisible = true;
-      this.skyOverlayPanel = panel;
-    });
-    this.updateGestureCameraActivity();
-    if (panel === 2) this.refreshPlanningAndWeather();
-    if (this.skyMode === 0) this.updateProjectedTargets(true);
-    if (this.skyMode === 1) this.scheduleNormalSceneUpdate();
+    if (section === 1) this.navigateToDestination(AppDestination.DEVICE);
+    else if (section === 2) this.navigateToDestination(AppDestination.TASK);
+    else if (section === 3) this.navigateToDestination(AppDestination.RESULTS);
+    else this.navigateToDestination(AppDestination.SKY);
   }
 
   private navigateToImmersiveSky(): void {
-    this.workspaceDirection = -1;
-    this.getUIContext().animateTo(MotionTokens.standard(), () => {
-      this.activeSection = 0;
-      this.skyOverlayPanel = 0;
-      this.skyChromeVisible = false;
-    });
+    this.navigateToDestination(AppDestination.SKY);
+    this.skyOverlayPanel = 0;
+    this.skyChromeVisible = false;
     this.updateGestureCameraActivity();
-    if (this.skyMode === 0) this.updateProjectedTargets(true);
     if (this.skyMode === 1) this.scheduleNormalSceneUpdate();
   }
 
   private openSkyPanel(panel: number): void {
-    if (panel === 2 && this.skyOverlayPanel !== 2) this.ensureActivePlanningTarget();
+    const willOpen: boolean = this.skyOverlayPanel !== panel;
     this.getUIContext().animateTo(MotionTokens.spring(), () => {
-      this.activeSection = 0;
+      this.activeDestination = AppDestination.SKY;
       this.skyChromeVisible = true;
       this.skyOverlayPanel = this.skyOverlayPanel === panel ? 0 : panel;
     });
+    if (panel === 1 && willOpen) {
+      this.prepareXiaoyiTargetEntry();
+    }
     this.updateGestureCameraActivity();
-    if (this.skyOverlayPanel === 2) this.refreshPlanningAndWeather();
     if (this.skyMode === 1) this.scheduleNormalSceneUpdate();
   }
 
   /** 点选和搜索必须显式打开面板，不能复用再次点击关闭的交互。 */
   private revealSkyPanel(panel: number): void {
     this.getUIContext().animateTo(MotionTokens.spring(), () => {
-      this.activeSection = 0;
+      this.activeDestination = AppDestination.SKY;
       this.skyChromeVisible = true;
       this.skyOverlayPanel = panel;
     });
+    if (panel === 1) {
+      this.prepareXiaoyiTargetEntry();
+    }
     this.updateGestureCameraActivity();
-    if (panel === 2) this.refreshPlanningAndWeather();
     if (this.skyMode === 1) this.scheduleNormalSceneUpdate();
   }
 
   private selectSkyMode(mode: number): void {
     if (mode === this.skyMode) return;
+    if (mode === 1 && this.skyMode === 0) {
+      this.exitArExperiment();
+      return;
+    }
     const leavingSimulatedTime: boolean = mode === 0 &&
       this.normalTimeState.mode === NormalSkyTimeMode.SIMULATED;
     if (leavingSimulatedTime) {
@@ -1698,6 +1877,7 @@ struct Index {
       this.skyMode = mode;
     });
     if (mode === 0) {
+      this.startArExperimentRuntime();
       this.clearNormalMotion();
       this.finishNormalSceneInteraction();
       this.setGestureEnabled(false);
@@ -1713,20 +1893,6 @@ struct Index {
     if (visible === this.showCapturePanel) return;
     this.getUIContext().animateTo(MotionTokens.standard(), () => {
       this.showCapturePanel = visible;
-    });
-    this.updateGestureCameraActivity();
-  }
-
-  /** 工作区顺序只决定视觉方向；硬件连接、轮询和任务生命周期不进入动画事务。 */
-  private changeActiveSection(section: number): void {
-    if (section === this.activeSection) return;
-    if (this.activeSection === 0 && section !== 0 && this.skyMode === 1) {
-      this.clearNormalMotion();
-      this.finishNormalSceneInteraction();
-    }
-    this.workspaceDirection = section > this.activeSection ? 1 : -1;
-    this.getUIContext().animateTo(MotionTokens.standard(), () => {
-      this.activeSection = section;
     });
     this.updateGestureCameraActivity();
   }
@@ -1825,7 +1991,7 @@ struct Index {
    */
   private updateGestureCameraActivity(): void {
     const shouldRun: boolean = this.pageVisible && this.gestureEnabled && this.gestureModelAvailable() &&
-      this.activeSection === 0 && this.skyMode === 1 && this.skyOverlayPanel === 0 &&
+      this.activeDestination === AppDestination.SKY && this.skyMode === 1 && this.skyOverlayPanel === 0 &&
       this.skyChromeVisible && !this.showCapturePanel;
     const activityChanged: boolean = shouldRun !== this.gestureCameraActive;
     if (activityChanged) {
@@ -1839,7 +2005,7 @@ struct Index {
         this.gestureStatus = '正在启动前摄识别';
       }
     } else if (this.gestureEnabled && this.gestureModelReady) {
-      if (this.activeSection !== 0 || this.skyMode !== 1) {
+      if (this.activeDestination !== AppDestination.SKY || this.skyMode !== 1) {
         this.gestureStatus = '已暂停：返回普通星图后恢复';
       } else if (this.showCapturePanel) {
         this.gestureStatus = '已暂停：关闭拍摄面板后恢复';
@@ -1904,6 +2070,105 @@ struct Index {
       throw new Error('离线目录缺少默认目标 star-vega');
     }
     return fallback;
+  }
+
+  /**
+   * Agent Framework Kit 需要同时通过系统能力、华为账号、隐私协议、网络和应用关联校验。
+   * 探测只在页面可见期保留结果；离开页面后的迟到 Promise 不能再影响下一次进入的状态。
+   */
+  private async refreshXiaoyiAgentCapability(): Promise<void> {
+    const generation: number = ++this.xiaoyiAgentCheckGeneration;
+    if (!this.xiaoyiAgentService.isConfigured()) {
+      this.xiaoyiAgentPhase = XiaoyiAgentPhase.NOT_CONFIGURED;
+      return;
+    }
+    this.xiaoyiAgentPhase = XiaoyiAgentPhase.CHECKING;
+    const context: common.UIAbilityContext | undefined =
+      AppStorage.get<common.UIAbilityContext>('uiAbilityContext');
+    const phase: XiaoyiAgentPhase = await this.xiaoyiAgentService.inspect(context);
+    if (!this.pageVisible || generation !== this.xiaoyiAgentCheckGeneration) {
+      return;
+    }
+    this.xiaoyiAgentPhase = phase;
+  }
+
+  /**
+   * 只在用户打开天体详情时准备小艺入口，避免应用启动时无意义地触发账号、网络或隐私相关探测。
+   * 已成功的能力结果在本次页面生命周期内复用；失败状态在下一次打开详情时允许重新检查。
+   */
+  private prepareXiaoyiTargetEntry(): void {
+    const target: CelestialObject = this.selectedTarget();
+    this.xiaoyiAgentQueryTargetId = target.id;
+    this.xiaoyiAgentQueryText = this.xiaoyiAgentService.buildTargetQuery(target);
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.READY) {
+      return;
+    }
+    this.refreshXiaoyiAgentCapability();
+  }
+
+  /**
+   * 小艺系统组件只在用户主动点击后才加载。这样模拟器或旧系统即使缺少 Agent HSP，
+   * 也不会影响星图、规划、设备和任务的正常启动。
+   */
+  private openXiaoyiAgent(): void {
+    if (this.xiaoyiAgentPhase !== XiaoyiAgentPhase.READY) {
+      return;
+    }
+    AppStorage.setOrCreate<string>('xiaoyiAgentQueryText', this.xiaoyiAgentQueryText);
+    AppStorage.setOrCreate<string>('xiaoyiAgentTargetName', this.selectedTarget().nameZh);
+    router.pushUrl({ url: 'pages/XiaoyiAgent' }).catch((): void => {
+      this.xiaoyiAgentPhase = XiaoyiAgentPhase.INTERNAL_ERROR;
+    });
+  }
+
+  private shouldShowXiaoyiAgentRetry(): boolean {
+    return this.xiaoyiAgentPhase !== XiaoyiAgentPhase.NOT_CONFIGURED &&
+      this.xiaoyiAgentPhase !== XiaoyiAgentPhase.CHECKING &&
+      this.xiaoyiAgentPhase !== XiaoyiAgentPhase.READY;
+  }
+
+  private xiaoyiAgentStatusText(): Resource {
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.NOT_CONFIGURED) {
+      return $r('app.string.xiaoyi_agent_not_configured');
+    }
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.CONTEXT_UNAVAILABLE) {
+      return $r('app.string.xiaoyi_agent_context_unavailable');
+    }
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.DEVICE_UNSUPPORTED) {
+      return $r('app.string.xiaoyi_agent_device_unsupported');
+    }
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.PRIVACY_AGREEMENT_REQUIRED) {
+      return $r('app.string.xiaoyi_agent_privacy_required');
+    }
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.HUAWEI_ID_REQUIRED) {
+      return $r('app.string.xiaoyi_agent_huawei_id_required');
+    }
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.NETWORK_UNAVAILABLE) {
+      return $r('app.string.xiaoyi_agent_network_unavailable');
+    }
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.AGENT_CONFIGURATION_INVALID) {
+      return $r('app.string.xiaoyi_agent_configuration_invalid');
+    }
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.AGENT_UNAVAILABLE_FOR_APP) {
+      return $r('app.string.xiaoyi_agent_unavailable_for_app');
+    }
+    return $r('app.string.xiaoyi_agent_internal_error');
+  }
+
+  private xiaoyiAgentStatusColor(): ResourceColor {
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.READY) {
+      return $r('app.color.app_success');
+    }
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.CHECKING) {
+      return $r('app.color.app_brand');
+    }
+    if (this.xiaoyiAgentPhase === XiaoyiAgentPhase.NOT_CONFIGURED ||
+      this.xiaoyiAgentPhase === XiaoyiAgentPhase.PRIVACY_AGREEMENT_REQUIRED ||
+      this.xiaoyiAgentPhase === XiaoyiAgentPhase.HUAWEI_ID_REQUIRED ||
+      this.xiaoyiAgentPhase === XiaoyiAgentPhase.AGENT_UNAVAILABLE_FOR_APP) {
+      return $r('app.color.app_warning');
+    }
+    return $r('app.color.app_error');
   }
 
   private performTargetSearch(): void {
@@ -2065,16 +2330,13 @@ struct Index {
     this.planningCoordinator.addSelectedTarget();
   }
 
-  /** 查看规划只切换规划上下文，不得隐式修改用户的目标清单。 */
+  /**
+   * 目标详情的“查看规划”属于星图上下文：保留选中的目标并打开覆盖式规划抽屉，
+   * 不能跳转一级规划工作区，否则用户会丢失正在浏览的天区和目标详情。
+   */
   private openPlanningForSelectedTarget(): void {
     this.planningCoordinator.openSelectedTarget();
-    this.workspaceDirection = -1;
-    this.getUIContext().animateTo(MotionTokens.spring(), () => {
-      this.activeSection = 0;
-      this.skyChromeVisible = true;
-      this.skyOverlayPanel = 2;
-    });
-    this.updateGestureCameraActivity();
+    this.revealSkyPanel(2);
   }
 
   private addActivePlanningTargetToPlan(): void {
@@ -2261,24 +2523,25 @@ struct Index {
   }
 
   private sectionTitle(): string {
-    if (this.activeSection === 0) return this.skyMode === 0 ? 'AR 寻星' : '普通星图';
-    if (this.activeSection === 4) return '观测规划';
-    if (this.activeSection === 1) return '设备控制';
-    if (this.activeSection === 2) return '拍摄任务';
+    if (this.activeDestination === AppDestination.SKY) return this.skyMode === 0 ? 'AR 寻星' : '普通星图';
+    if (this.activeDestination === AppDestination.PLANNING) return '观测规划';
+    if (this.activeDestination === AppDestination.DEVICE) return '设备控制';
+    if (this.activeDestination === AppDestination.TASK) return '拍摄任务';
     return '图像后期';
   }
 
   private sectionSubtitle(): string {
-    if (this.activeSection === 0) return '定位、姿态与离线星表驱动的实时天空视图';
-    if (this.activeSection === 4) return '目标可见窗口、月光与逐小时天气预报联合评估';
-    if (this.activeSection === 1) return 'OnStepX 赤道仪与 EOS R7 网关';
-    if (this.activeSection === 2) return '板解析、漂移校正、堆栈与延时视频';
+    if (this.activeDestination === AppDestination.SKY) return '定位、姿态与离线星表驱动的实时天空视图';
+    if (this.activeDestination === AppDestination.PLANNING) return '目标可见窗口、月光与逐小时天气预报联合评估';
+    if (this.activeDestination === AppDestination.DEVICE) return 'OnStepX 赤道仪与 EOS R7 网关';
+    if (this.activeDestination === AppDestination.TASK) return '板解析、漂移校正、堆栈与延时视频';
     return '原片、堆栈和受约束 AI 结果可追溯对比';
   }
 
   private currentTimeText(): string {
     // 只有普通星图允许显示模拟时间；设备、任务和后期页始终使用真实设备时钟。
-    const timestampMs: number = this.activeSection === 0 ? this.activeSkyTimestampMs() : Date.now();
+    const timestampMs: number = this.activeDestination === AppDestination.SKY ?
+      this.activeSkyTimestampMs() : Date.now();
     const date: Date = new Date(timestampMs);
     return this.pad2(date.getHours()) + ':' + this.pad2(date.getMinutes());
   }
@@ -2431,7 +2694,7 @@ struct Index {
     if (!this.normalSceneFramePending) {
       return;
     }
-    if (this.activeSection !== 0 || this.skyMode !== 1) {
+    if (this.activeDestination !== AppDestination.SKY || this.skyMode !== 1) {
       this.normalSceneFramePending = false;
       return;
     }
@@ -2488,7 +2751,7 @@ struct Index {
   }
 
   private isPhotographyBackdropActive(): boolean {
-    return this.pageVisible && this.activeSection === 0 && this.skyMode === 1 &&
+    return this.pageVisible && this.activeDestination === AppDestination.SKY && this.skyMode === 1 &&
       this.normalBackdropMode === SkyBackdropMode.VISIBLE_PHOTOGRAPHY;
   }
 
@@ -2708,7 +2971,7 @@ struct Index {
     this.normalTimeLastTickMs = Date.now();
     this.normalSceneTimer = setInterval(() => {
       const nowMs: number = Date.now();
-      if (this.activeSection !== 0 || this.skyMode !== 1) {
+      if (this.activeDestination !== AppDestination.SKY || this.skyMode !== 1) {
         this.normalTimeLastTickMs = nowMs;
         return;
       }
@@ -2750,7 +3013,7 @@ struct Index {
   private applyHandLandmarks(result: HandLandmarkAnalysisResult): void {
     // 相机卸载前可能仍有一帧推理在途；会话起始时间和单调帧时间共同阻止旧回调修改视口。
     if (!this.gestureCameraActive || !this.gestureModelRunning || !this.gestureEnabled ||
-      this.activeSection !== 0 ||
+      this.activeDestination !== AppDestination.SKY ||
       this.skyMode !== 1 || this.skyOverlayPanel !== 0 || !this.skyChromeVisible ||
       this.showCapturePanel ||
       this.gestureSourceRunGeneration <= 0 ||
@@ -2836,6 +3099,10 @@ struct Index {
   }
 
   private handleHuaweiArFrame(snapshot: HuaweiArFrameSnapshot): void {
+    // 原生 ARView 销毁与帧回调可能交错到达；退出后绝不能让旧帧继续刷新 AR 状态。
+    if (this.activeDestination !== AppDestination.SKY || this.skyMode !== 0 || !this.huaweiArViewEnabled) {
+      return;
+    }
     if (snapshot.displayQuaternion === undefined) {
       const hadNativePose: boolean = this.arEngineOrientation !== undefined;
       this.arEngineOrientation = undefined;
@@ -2857,6 +3124,10 @@ struct Index {
   }
 
   private handleHuaweiArStatus(status: HuaweiArViewStatus): void {
+    // 退出 AR 后的 DESTROYED/FAILED 仅代表旧会话回收，不能覆盖普通星图的反馈信息。
+    if (this.activeDestination !== AppDestination.SKY || this.skyMode !== 0) {
+      return;
+    }
     this.arTrackingText = status.message;
     if (status.phase === HuaweiArViewPhase.RUNNING || status.phase === HuaweiArViewPhase.LIMITED ||
       status.phase === HuaweiArViewPhase.INITIALIZING || status.phase === HuaweiArViewPhase.CHECKING ||
@@ -3133,7 +3404,7 @@ struct Index {
     this.digitalTwinReplayService.loadStandardDemo(plan, targetSnapshot);
     this.digitalTwinReplayService.play(4.0);
     this.digitalTwinPlaying = true;
-    this.changeActiveSection(1);
+    this.navigateToDestination(AppDestination.DEVICE);
     this.reportDeviceOperation('已进入数字孪生演练；当前状态、任务和素材均与真实设备隔离');
   }
 

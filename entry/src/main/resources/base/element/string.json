@@ -301,6 +301,14 @@
       "value": "设备网络地址"
     },
     {
+      "name": "device_advanced",
+      "value": "高级连接设置"
+    },
+    {
+      "name": "device_advanced_detail",
+      "value": "网络地址、扫码配对与鸿蒙能力诊断"
+    },
+    {
       "name": "device_network_settings_detail",
       "value": "切换 Windows、安卓热点或路由器后，在连接前填写当前局域网 IP。"
     },
@@ -1127,6 +1135,398 @@
     {
       "name": "live_observation_in_app",
       "value": "应用内实况 · 与任务会话同步"
+    },
+    {
+      "name": "nav_sky",
+      "value": "星图"
+    },
+    {
+      "name": "nav_planning",
+      "value": "规划"
+    },
+    {
+      "name": "nav_device",
+      "value": "设备"
+    },
+    {
+      "name": "nav_task",
+      "value": "任务"
+    },
+    {
+      "name": "nav_results",
+      "value": "成果"
+    },
+    {
+      "name": "sky_experiments_title",
+      "value": "实验功能"
+    },
+    {
+      "name": "sky_ar_experiment",
+      "value": "AR 寻星（实验）"
+    },
+    {
+      "name": "sky_ar_experiment_accessibility",
+      "value": "进入 AR 寻星实验功能；进入后才会启动相机与姿态服务"
+    },
+    {
+      "name": "sky_ar_exit",
+      "value": "退出 AR 实验"
+    },
+    {
+      "name": "sky_ar_experiment_badge",
+      "value": "AR 实验功能"
+    },
+    {
+      "name": "results_title",
+      "value": "成果"
+    },
+    {
+      "name": "results_subtitle",
+      "value": "仅显示已记录会话与真实文件，不生成占位图片或处理数据"
+    },
+    {
+      "name": "results_empty_title",
+      "value": "还没有可查看的成果"
+    },
+    {
+      "name": "results_empty_detail",
+      "value": "完成拍摄任务并由网关返回文件后，这里会显示原片、堆栈或增强记录。"
+    },
+    {
+      "name": "results_session",
+      "value": "会话"
+    },
+    {
+      "name": "results_product_unit",
+      "value": "项文件"
+    },
+    {
+      "name": "results_products",
+      "value": "真实成品"
+    },
+    {
+      "name": "results_session_without_products",
+      "value": "该会话尚未返回任何可用文件。"
+    },
+    {
+      "name": "results_select_product",
+      "value": "选择一个文件查看"
+    },
+    {
+      "name": "results_no_preview",
+      "value": "该文件没有可显示的图片预览"
+    },
+    {
+      "name": "results_provenance",
+      "value": "处理溯源"
+    },
+    {
+      "name": "results_target",
+      "value": "目标"
+    },
+    {
+      "name": "results_frames",
+      "value": "完成帧数"
+    },
+    {
+      "name": "results_plate_solve",
+      "value": "板解析次数"
+    },
+    {
+      "name": "results_drift_correction",
+      "value": "漂移修正次数"
+    },
+    {
+      "name": "results_updated_at",
+      "value": "最后记录"
+    },
+    {
+      "name": "results_advanced",
+      "value": "高级设置"
+    },
+    {
+      "name": "results_ai_note",
+      "value": "云增强配置仅用于明确启用的处理服务，不会生成、删除或移动任何星体。"
+    },
+    {
+      "name": "results_ai_endpoint",
+      "value": "云增强服务地址"
+    },
+    {
+      "name": "results_ai_token",
+      "value": "访问令牌（可选）"
+    },
+    {
+      "name": "results_ai_not_configured",
+      "value": "未配置"
+    },
+    {
+      "name": "results_ai_apply",
+      "value": "应用配置"
+    },
+    {
+      "name": "results_product_raw",
+      "value": "RAW 原片"
+    },
+    {
+      "name": "results_product_jpeg",
+      "value": "JPEG 预览"
+    },
+    {
+      "name": "results_product_stack",
+      "value": "本地堆栈"
+    },
+    {
+      "name": "results_product_ai",
+      "value": "受约束增强"
+    },
+    {
+      "name": "results_product_timelapse",
+      "value": "延时视频"
+    },
+    {
+      "name": "results_product_file",
+      "value": "输出文件"
+    },
+    {
+      "name": "planning_workspace_title",
+      "value": "整晚观测工作台"
+    },
+    {
+      "name": "planning_workspace_subtitle",
+      "value": "比较多个目标的窗口与优先级，安排整晚观测"
+    },
+    {
+      "name": "planning_night_overview",
+      "value": "整晚概览"
+    },
+    {
+      "name": "planning_workspace_hint",
+      "value": "先看整晚机会，再进入单个目标的拍摄细节"
+    },
+    {
+      "name": "planning_overview_targets",
+      "value": "计划目标"
+    },
+    {
+      "name": "planning_overview_available",
+      "value": "建议拍摄"
+    },
+    {
+      "name": "planning_overview_attention",
+      "value": "需留意"
+    },
+    {
+      "name": "planning_workspace_empty_detail",
+      "value": "从星图选择目标并加入计划后，这里会汇总整晚的观测机会。"
+    },
+    {
+      "name": "planning_timeline",
+      "value": "整晚时间线"
+    },
+    {
+      "name": "planning_timeline_hint",
+      "value": "按推荐拍摄时段排序；分数用于比较优先级"
+    },
+    {
+      "name": "planning_timeline_empty",
+      "value": "加入计划目标后，将在这里按整晚时间显示推荐拍摄时段。"
+    },
+    {
+      "name": "planning_share_current_target",
+      "value": "分享当前目标"
+    },
+    {
+      "name": "planning_timeline_active",
+      "value": "当前查看"
+    },
+    {
+      "name": "planning_timeline_unavailable",
+      "value": "暂无可用时段"
+    },
+    {
+      "name": "xiaoyi_agent_title",
+      "value": "小艺星空向导"
+    },
+    {
+      "name": "demo_version_notice_title",
+      "value": "软件 DEMO 版本"
+    },
+    {
+      "name": "demo_version_notice_message",
+      "value": "推荐使用 Pad 以获得最佳体验"
+    },
+    {
+      "name": "demo_version_notice_confirm",
+      "value": "知道了"
+    },
+    {
+      "name": "xiaoyi_agent_open",
+      "value": "打开小艺星空向导"
+    },
+    {
+      "name": "xiaoyi_agent_ready_detail",
+      "value": "将当前天体的公开资料带入系统小艺，可继续文字或语音对话。"
+    },
+    {
+      "name": "xiaoyi_agent_context_note",
+      "value": "只会预置名称、类别、编号和所属星座；不会发送位置、设备状态、照片或访问凭据。"
+    },
+    {
+      "name": "xiaoyi_agent_checking",
+      "value": "正在检查小艺智能体服务…"
+    },
+    {
+      "name": "xiaoyi_agent_not_configured",
+      "value": "尚未填写小艺开放平台的 agentId；星图与其他功能不受影响。"
+    },
+    {
+      "name": "xiaoyi_agent_context_unavailable",
+      "value": "应用上下文尚未就绪，请返回后重试。"
+    },
+    {
+      "name": "xiaoyi_agent_device_unsupported",
+      "value": "当前设备或系统暂不支持小艺智能体。"
+    },
+    {
+      "name": "xiaoyi_agent_privacy_required",
+      "value": "请先在系统设置中同意小艺隐私协议。"
+    },
+    {
+      "name": "xiaoyi_agent_huawei_id_required",
+      "value": "请先登录华为账号后再使用小艺智能体。"
+    },
+    {
+      "name": "xiaoyi_agent_network_unavailable",
+      "value": "网络不可用，无法连接小艺智能体。"
+    },
+    {
+      "name": "xiaoyi_agent_configuration_invalid",
+      "value": "智能体配置或关联应用校验未通过。"
+    },
+    {
+      "name": "xiaoyi_agent_unavailable_for_app",
+      "value": "小艺星空向导还在准备中，暂时无法开启。请稍后再试；星图与其他功能不受影响。"
+    },
+    {
+      "name": "xiaoyi_agent_internal_error",
+      "value": "小艺智能体暂不可用，请稍后重试。"
+    },
+    {
+      "name": "device_manual_slew_title",
+      "value": "安全点动"
+    },
+    {
+      "name": "device_manual_slew_instruction",
+      "value": "按住方向键移动，松手立即停止"
+    },
+    {
+      "name": "device_manual_slew_ready",
+      "value": "等待按住"
+    },
+    {
+      "name": "device_manual_slew_rate",
+      "value": "移动速度"
+    },
+    {
+      "name": "device_manual_slew_rate_fine",
+      "value": "精细档"
+    },
+    {
+      "name": "device_manual_slew_rate_demo",
+      "value": "演示档"
+    },
+    {
+      "name": "device_manual_slew_rate_fine_detail",
+      "value": "低速确认方向与响应，首次测试建议使用此档。"
+    },
+    {
+      "name": "device_manual_slew_rate_demo_detail",
+      "value": "中速产生较明显位移，仅在确认周围无障碍后使用。"
+    },
+    {
+      "name": "device_manual_slew_north",
+      "value": "北"
+    },
+    {
+      "name": "device_manual_slew_south",
+      "value": "南"
+    },
+    {
+      "name": "device_manual_slew_east",
+      "value": "东"
+    },
+    {
+      "name": "device_manual_slew_west",
+      "value": "西"
+    },
+    {
+      "name": "device_manual_slew_stop",
+      "value": "立即停止"
+    },
+    {
+      "name": "device_manual_slew_safety_limit",
+      "value": "每次最长 3 秒；松手、离开页面或进入后台都会自动停止。"
+    },
+    {
+      "name": "device_manual_slew_available",
+      "value": "点动已就绪。确认赤道仪周围无障碍后再按住方向键。"
+    },
+    {
+      "name": "device_manual_slew_locked_simulation",
+      "value": "演练模式不会向真实赤道仪发送点动命令。"
+    },
+    {
+      "name": "device_manual_slew_locked_task",
+      "value": "活动拍摄任务进行中，安全点动已锁定。"
+    },
+    {
+      "name": "device_manual_slew_locked_connection",
+      "value": "请先连接赤道仪并完成连接自检。"
+    },
+    {
+      "name": "device_manual_slew_locked_coordinate",
+      "value": "必须先通过 TOPOCENTRIC 坐标模式自检。"
+    },
+    {
+      "name": "device_manual_slew_locked_home",
+      "value": "请先完成两轴回零，再使用安全点动。"
+    },
+    {
+      "name": "device_manual_slew_locked_time",
+      "value": "请先同步地点和设备时间，再使用安全点动。"
+    },
+    {
+      "name": "device_manual_slew_locked_tracking",
+      "value": "请先停止恒星时跟踪，再使用安全点动。"
+    },
+    {
+      "name": "device_manual_slew_locked_motion",
+      "value": "赤道仪正在执行其他运动，安全点动已锁定。"
+    },
+    {
+      "name": "device_manual_slew_locked_operation",
+      "value": "其他设备操作尚未完成，请稍候。"
+    },
+    {
+      "name": "device_manual_slew_active_north",
+      "value": "正在向北点动"
+    },
+    {
+      "name": "device_manual_slew_active_south",
+      "value": "正在向南点动"
+    },
+    {
+      "name": "device_manual_slew_active_east",
+      "value": "正在向东点动"
+    },
+    {
+      "name": "device_manual_slew_active_west",
+      "value": "正在向西点动"
+    },
+    {
+      "name": "xiaoyi_agent_retry",
+      "value": "重新检查"
     }
   ]
 }
