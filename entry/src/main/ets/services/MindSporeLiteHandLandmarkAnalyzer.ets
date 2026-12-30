@@ -555,7 +555,7 @@ export class MindSporeLiteHandLandmarkAnalyzer implements HandLandmarkAnalyzer {
     return path;
   }
 
-  private readArtifactFile(path: string, artifact: HandModelArtifact): Uint8Array {
+  private async readArtifactFile(path: string, artifact: HandModelArtifact): Promise<Uint8Array> {
     const stat = fileIo.statSync(path);
     if (stat.size <= 0) {
       throw new Error(`${artifact.displayName} 缓存文件为空`);
@@ -571,7 +571,8 @@ export class MindSporeLiteHandLandmarkAnalyzer implements HandLandmarkAnalyzer {
       fileIo.closeSync(file.fd);
     }
     const bytes: Uint8Array = new Uint8Array(buffer);
-    if (this.sha256(bytes) !== artifact.convertedSha256) {
+    const actualHash: string = await this.sha256(bytes);
+    if (actualHash !== artifact.convertedSha256) {
       throw new Error(`${artifact.displayName} 缓存文件 SHA-256 不匹配`);
     }
     return bytes;
@@ -587,20 +588,20 @@ export class MindSporeLiteHandLandmarkAnalyzer implements HandLandmarkAnalyzer {
     if (bytes.length === 0) {
       throw new Error(`${artifact.displayName} 资源为空`);
     }
-    const actualHash: string = this.sha256(bytes);
+    const actualHash: string = await this.sha256(bytes);
     if (actualHash !== artifact.convertedSha256) {
       throw new Error(`${artifact.displayName} SHA-256 不匹配`);
     }
     return bytes;
   }
 
-  private sha256(bytes: Uint8Array): string {
+  private async sha256(bytes: Uint8Array): Promise<string> {
     const digest: cryptoFramework.Md = cryptoFramework.createMd('SHA256');
     const input: cryptoFramework.DataBlob = {
       data: bytes
     };
-    digest.updateSync(input);
-    const output: cryptoFramework.DataBlob = digest.digestSync();
+    await digest.update(input);
+    const output: cryptoFramework.DataBlob = await digest.digest();
     let result: string = '';
     for (let index: number = 0; index < output.data.length; index++) {
       const value: number = output.data[index];
